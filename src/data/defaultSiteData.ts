@@ -31,8 +31,8 @@ export const INQUIRIES_KEY = 'mca-inquiries-v1';
 export const VOUCHERS_KEY = 'mca-vouchers-v1';
 export const THEME_KEY = 'mca-royal-theme';
 
-export const DEFAULT_LOGO_PATH = '/assets/mca-logo.png';
-export const DEFAULT_GCASH_QR_PATH = '/assets/aistudio/gcash_qr.png';
+export const DEFAULT_LOGO_PATH = './assets/mca-logo.png';
+export const DEFAULT_GCASH_QR_PATH = './assets/aistudio/gcash_qr.png';
 
 export const FALLBACK_LOGO_SVG =
   'data:image/svg+xml;utf8,' +

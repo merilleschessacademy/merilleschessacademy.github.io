@@ -466,7 +466,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
   const handleDownloadStandaloneHtml = async () => {
     try {
-      const res = await fetch('/assets/aistudio/index_1cfb3589.html');
+      const res = await fetch('./assets/aistudio/index_1cfb3589.html');
       if (!res.ok) throw new Error('Template unavailable');
       const rawHtml = await res.text();
       const parser = new DOMParser();

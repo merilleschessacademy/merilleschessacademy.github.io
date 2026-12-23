@@ -17,7 +17,7 @@ let html = fs.readFileSync(distHtmlPath, 'utf8');
 
 // Inline all CSS files
 html = html.replace(/<link\s+rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/g, (match, href) => {
-  const cssPath = path.resolve(distDir, href.replace(/^\//, ''));
+  const cssPath = path.resolve(distDir, href.replace(/^\.?\//, ''));
   if (fs.existsSync(cssPath)) {
     const css = fs.readFileSync(cssPath, 'utf8');
     return `<style>\n${css}\n</style>`;
@@ -27,18 +27,20 @@ html = html.replace(/<link\s+rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/g, (match
 
 // Inline all JS modules
 html = html.replace(/<script\s+type="module"[^>]*src="([^"]+)"[^>]*><\/script>/g, (match, src) => {
-  const jsPath = path.resolve(distDir, src.replace(/^\//, ''));
+  const jsPath = path.resolve(distDir, src.replace(/^\.?\//, ''));
   if (fs.existsSync(jsPath)) {
     let js = fs.readFileSync(jsPath, 'utf8');
     // Also inline base64 for logo and gcash qr inside JS if found
     const logoPngPath = path.resolve(rootDir, 'public/assets/mca-logo.png');
     if (fs.existsSync(logoPngPath)) {
       const logoB64 = 'data:image/png;base64,' + fs.readFileSync(logoPngPath).toString('base64');
+      js = js.split('./assets/mca-logo.png').join(logoB64);
       js = js.split('/assets/mca-logo.png').join(logoB64);
     }
     const gcashPngPath = path.resolve(rootDir, 'public/assets/aistudio/gcash_qr.png');
     if (fs.existsSync(gcashPngPath)) {
       const gcashB64 = 'data:image/png;base64,' + fs.readFileSync(gcashPngPath).toString('base64');
+      js = js.split('./assets/aistudio/gcash_qr.png').join(gcashB64);
       js = js.split('/assets/aistudio/gcash_qr.png').join(gcashB64);
     }
     return `<script type="module">\n${js}\n</script>`;
@@ -50,6 +52,7 @@ html = html.replace(/<script\s+type="module"[^>]*src="([^"]+)"[^>]*><\/script>/g
 const logoPngPath = path.resolve(rootDir, 'public/assets/mca-logo.png');
 if (fs.existsSync(logoPngPath)) {
   const logoB64 = 'data:image/png;base64,' + fs.readFileSync(logoPngPath).toString('base64');
+  html = html.replace('href="./assets/mca-logo.png"', `href="${logoB64}"`);
   html = html.replace('href="/assets/mca-logo.png"', `href="${logoB64}"`);
 }
 
