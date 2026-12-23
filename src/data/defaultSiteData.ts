@@ -35,7 +35,7 @@ export const THEME_KEY = 'mca-royal-theme';
 export const DEFAULT_LOGO_PATH = './assets/mca-logo.png';
 export const DEFAULT_GCASH_QR_PATH = './assets/aistudio/gcash_qr.png';
 export const DEFAULT_HOME_PHOTO_PATH =
-  './assets/defaults/coach_nezil_portrait.jpg';
+  './assets/gallery/tournaments/tournaments-1.jpg';
 export const DEFAULT_ABOUT_COACH_PHOTO_PATH =
   './assets/defaults/coach_nezil_portrait.jpg';
 
@@ -231,7 +231,7 @@ export const DEFAULT_DATA: SiteData = {
     coachDataUrl: '',
     homePhotoDataUrl: DEFAULT_HOME_PHOTO_PATH,
     aboutCoachPhotoDataUrl: DEFAULT_ABOUT_COACH_PHOTO_PATH,
-    homePhotoPos: 'top',
+    homePhotoPos: 'center',
     aboutCoachPhotoPos: 'top',
   },
   hero: {
