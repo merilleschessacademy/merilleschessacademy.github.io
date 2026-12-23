@@ -10,46 +10,70 @@ import {
   X,
 } from 'lucide-react';
 import type { GalleryItem } from '../types';
+import { GALLERY_CATEGORY_DETAILS } from '../data/defaultSiteData';
 
 interface GalleryPageProps {
   items: GalleryItem[];
 }
 
 const CAT_LABELS: Record<GalleryItem['cat'], string> = {
-  f2f: 'Face to Face',
-  online: 'Online',
-  achievements: 'Students Achievements & Play',
-  tournaments: 'Tournaments',
-  clinic: 'Sports Clinic & Workshop',
-  officiating: 'Officiating',
+  f2f: GALLERY_CATEGORY_DETAILS.f2f.label,
+  online: GALLERY_CATEGORY_DETAILS.online.label,
+  achievements: GALLERY_CATEGORY_DETAILS.achievements.label,
+  tournaments: GALLERY_CATEGORY_DETAILS.tournaments.label,
+  clinic: GALLERY_CATEGORY_DETAILS.clinic.label,
+  officiating: GALLERY_CATEGORY_DETAILS.officiating.label,
 };
 
 export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
   const [isPaused, setIsPaused] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [lightboxSource, setLightboxSource] = useState<'highlights' | 'all'>(
+    'highlights'
+  );
+  const [lightboxItemId, setLightboxItemId] = useState<string>('');
   const highlightRef = useRef<HTMLDivElement>(null);
 
-  const defaultHighlightId = useMemo(() => {
-    const featuredItem = items.find((i) => i.featured);
-    if (featuredItem) return featuredItem.id;
-    const withPhoto = items.find((i) => Boolean(i.imageDataUrl));
-    if (withPhoto) return withPhoto.id;
-    return items[0]?.id || '';
-  }, [items]);
+  const highlightItems = useMemo(
+    () => items.filter((i) => Boolean(i.featured)),
+    [items]
+  );
+
+  const defaultHighlightId = useMemo(
+    () => highlightItems[0]?.id || '',
+    [highlightItems]
+  );
 
   const [selectedHighlightId, setSelectedHighlightId] = useState<string>(
     defaultHighlightId
   );
 
   const activeHighlightIndex = useMemo(() => {
-    const idx = items.findIndex((i) => i.id === selectedHighlightId);
-    if (idx >= 0) return idx;
-    const defIdx = items.findIndex((i) => i.id === defaultHighlightId);
-    return defIdx >= 0 ? defIdx : 0;
-  }, [items, selectedHighlightId, defaultHighlightId]);
+    if (highlightItems.length === 0) return -1;
+    const idx = highlightItems.findIndex((i) => i.id === selectedHighlightId);
+    return idx >= 0 ? idx : 0;
+  }, [highlightItems, selectedHighlightId]);
 
-  const activeHighlight = items[activeHighlightIndex] || null;
+  const activeHighlight =
+    activeHighlightIndex >= 0 ? highlightItems[activeHighlightIndex] : null;
+
+  const lightboxItems = useMemo(
+    () =>
+      lightboxSource === 'highlights' && highlightItems.length > 0
+        ? highlightItems
+        : items,
+    [lightboxSource, highlightItems, items]
+  );
+
+  const activeLightboxIndex = useMemo(() => {
+    if (lightboxItems.length === 0) return -1;
+    const idx = lightboxItems.findIndex((i) => i.id === lightboxItemId);
+    return idx >= 0 ? idx : 0;
+  }, [lightboxItems, lightboxItemId]);
+
+  const activeLightboxItem =
+    activeLightboxIndex >= 0 ? lightboxItems[activeLightboxIndex] : null;
 
   // Category carousels active index state
   const [catIndices, setCatIndices] = useState<Record<string, number>>({
@@ -63,16 +87,23 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
 
   // Auto-advance top highlights when not paused, hovered, or in lightbox
   useEffect(() => {
-    if (isPaused || isHovered || lightboxOpen || items.length <= 1) return;
+    if (
+      isPaused ||
+      isHovered ||
+      lightboxOpen ||
+      highlightItems.length <= 1
+    ) {
+      return;
+    }
     const id = window.setInterval(() => {
       setSelectedHighlightId((prev) => {
-        const idx = items.findIndex((i) => i.id === prev);
+        const idx = highlightItems.findIndex((i) => i.id === prev);
         const cur = idx >= 0 ? idx : 0;
-        return items[(cur + 1) % items.length].id;
+        return highlightItems[(cur + 1) % highlightItems.length].id;
       });
     }, 4500);
     return () => window.clearInterval(id);
-  }, [isPaused, isHovered, lightboxOpen, items]);
+  }, [isPaused, isHovered, lightboxOpen, highlightItems]);
 
   // Keyboard & scroll lock for lightbox
   useEffect(() => {
@@ -83,16 +114,18 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setLightboxOpen(false);
-      } else if (e.key === 'ArrowRight' && items.length > 1) {
-        setSelectedHighlightId((prev) => {
-          const idx = items.findIndex((i) => i.id === prev);
-          return items[((idx >= 0 ? idx : 0) + 1) % items.length].id;
+      } else if (e.key === 'ArrowRight' && lightboxItems.length > 1) {
+        setLightboxItemId((prev) => {
+          const idx = lightboxItems.findIndex((i) => i.id === prev);
+          return lightboxItems[((idx >= 0 ? idx : 0) + 1) % lightboxItems.length]
+            .id;
         });
-      } else if (e.key === 'ArrowLeft' && items.length > 1) {
-        setSelectedHighlightId((prev) => {
-          const idx = items.findIndex((i) => i.id === prev);
-          return items[
-            ((idx >= 0 ? idx : 0) - 1 + items.length) % items.length
+      } else if (e.key === 'ArrowLeft' && lightboxItems.length > 1) {
+        setLightboxItemId((prev) => {
+          const idx = lightboxItems.findIndex((i) => i.id === prev);
+          return lightboxItems[
+            ((idx >= 0 ? idx : 0) - 1 + lightboxItems.length) %
+              lightboxItems.length
           ].id;
         });
       }
@@ -102,7 +135,7 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [lightboxOpen, items]);
+  }, [lightboxOpen, lightboxItems]);
 
   const handleSelectHighlight = (id: string, shouldScroll = false) => {
     setSelectedHighlightId(id);
@@ -112,9 +145,19 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
   };
 
   const handleStepHighlight = (dir: -1 | 1) => {
-    if (items.length <= 1) return;
-    const nextIdx = (activeHighlightIndex + dir + items.length) % items.length;
-    setSelectedHighlightId(items[nextIdx].id);
+    if (highlightItems.length <= 1) return;
+    const nextIdx =
+      (activeHighlightIndex + dir + highlightItems.length) %
+      highlightItems.length;
+    setSelectedHighlightId(highlightItems[nextIdx].id);
+  };
+
+  const handleStepLightbox = (dir: -1 | 1) => {
+    if (lightboxItems.length <= 1) return;
+    const nextIdx =
+      (activeLightboxIndex + dir + lightboxItems.length) %
+      lightboxItems.length;
+    setLightboxItemId(lightboxItems[nextIdx].id);
   };
 
   const categories: { cat: GalleryItem['cat']; label: string }[] = [
@@ -144,7 +187,7 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
 
       <div className="mca-container pb-16">
         {/* Top Academy Highlights Carousel */}
-        {activeHighlight && (
+        {activeHighlight ? (
           <div
             ref={highlightRef}
             onMouseEnter={() => setIsHovered(true)}
@@ -159,28 +202,30 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
               </div>
               <div className="flex items-center gap-3">
                 <span className="text-[0.8rem] font-semibold text-[var(--text-muted)]">
-                  {activeHighlightIndex + 1} of {items.length}
+                  {activeHighlightIndex + 1} of {highlightItems.length}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setIsPaused((p) => !p)}
-                  aria-pressed={isPaused}
-                  className={`${
-                    isPaused ? 'mca-btn-primary' : 'mca-btn-secondary'
-                  } inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-[0.78rem] font-bold transition hover:brightness-110`}
-                >
-                  {isPaused ? (
-                    <>
-                      <Play className="h-3.5 w-3.5 fill-current" />
-                      Play
-                    </>
-                  ) : (
-                    <>
-                      <Pause className="h-3.5 w-3.5" />
-                      Pause
-                    </>
-                  )}
-                </button>
+                {highlightItems.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setIsPaused((p) => !p)}
+                    aria-pressed={isPaused}
+                    className={`${
+                      isPaused ? 'mca-btn-primary' : 'mca-btn-secondary'
+                    } inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-[0.78rem] font-bold transition hover:brightness-110`}
+                  >
+                    {isPaused ? (
+                      <>
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                        Play
+                      </>
+                    ) : (
+                      <>
+                        <Pause className="h-3.5 w-3.5" />
+                        Pause
+                      </>
+                    )}
+                  </button>
+                )}
               </div>
             </div>
 
@@ -201,15 +246,11 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
                   <img
                     src={activeHighlight.imageDataUrl}
                     alt={activeHighlight.title}
-                    onClick={() => setLightboxOpen(true)}
-                    className="relative z-10 h-full w-auto max-w-full cursor-zoom-in object-contain px-14 py-0 sm:px-20"
+                    className="relative z-10 h-full w-auto max-w-full object-contain px-14 py-0 sm:px-20"
                   />
                 </>
               ) : (
-                <div
-                  onClick={() => setLightboxOpen(true)}
-                  className="mca-gallery-thumb relative z-10 flex h-full w-full cursor-pointer flex-col items-center justify-center px-16 text-center text-[var(--gold-light)]"
-                >
+                <div className="mca-gallery-thumb relative z-10 flex h-full w-full flex-col items-center justify-center px-16 text-center text-[var(--gold-light)]">
                   <span className="text-[4.5rem] leading-none">
                     {activeHighlight.icon}
                   </span>
@@ -222,7 +263,7 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
                 </div>
               )}
 
-              {items.length > 1 && (
+              {highlightItems.length > 1 && (
                 <>
                   <button
                     type="button"
@@ -251,17 +292,17 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
                   {CAT_LABELS[activeHighlight.cat]}
                 </span>
                 <span className="truncate text-[0.86rem] font-semibold text-[var(--text)]">
-                  {activeHighlight.title}
+                  {GALLERY_CATEGORY_DETAILS[activeHighlight.cat].title}
                 </span>
               </div>
 
-              {items.length > 1 && (
+              {highlightItems.length > 1 && (
                 <div
                   className="flex flex-wrap items-center justify-center gap-1.5"
                   role="tablist"
                   aria-label="Highlight slides"
                 >
-                  {items.map((item, idx) => {
+                  {highlightItems.map((item, idx) => {
                     const isSelected = item.id === activeHighlight.id;
                     return (
                       <button
@@ -284,12 +325,30 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
 
               <button
                 type="button"
-                onClick={() => setLightboxOpen(true)}
+                onClick={() => {
+                  setLightboxSource('highlights');
+                  setLightboxItemId(activeHighlight.id);
+                  setLightboxOpen(true);
+                }}
                 className="mca-btn-secondary inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[0.78rem] font-bold transition hover:brightness-110"
               >
                 <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
                 View Fullscreen
               </button>
+            </div>
+          </div>
+        ) : (
+          <div className="mca-card-shadow mb-10 overflow-hidden rounded-2xl border border-[var(--border-gold)] bg-[var(--surface)]">
+            <div className="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--bg-alt)] px-4 py-3 text-[0.78rem] font-extrabold uppercase tracking-[0.08em] text-[var(--gold-light)] sm:px-5">
+              <Sparkles className="h-4 w-4" aria-hidden="true" />
+              <span>Academy Highlights</span>
+            </div>
+            <div className="px-6 py-8 text-center text-[0.88rem] text-[var(--text-muted)]">
+              No highlight photos selected yet. Star photos in{' '}
+              <strong className="text-[var(--gold-light)]">
+                Admin → Gallery &amp; Achievements
+              </strong>{' '}
+              to feature them here.
             </div>
           </div>
         )}
@@ -305,7 +364,7 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
             </p>
           </div>
 
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
             {categories.map(({ cat, label }) => {
               const catItems = items.filter((i) => i.cat === cat);
               const hasItems = catItems.length > 0;
@@ -327,63 +386,31 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
                   className="mca-card-shadow flex flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]"
                 >
                   {/* Category Header */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--bg-alt)] px-4 py-3">
-                    <div className="flex items-center gap-2">
-                      <span className="h-2 w-2 rounded-full bg-[var(--gold)]" />
-                      <h3 className="m-0 text-[0.95rem] font-extrabold text-[var(--text)]">
+                  <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--bg-alt)] px-4 py-3">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="h-2 w-2 shrink-0 rounded-full bg-[var(--gold)]" />
+                      <h3 className="m-0 truncate text-[0.9rem] font-extrabold text-[var(--text)]">
                         {label}
                       </h3>
                     </div>
-
                     {catItems.length > 1 && (
-                      <div className="flex gap-1">
-                        <button
-                          type="button"
-                          onClick={() => handleCatStep(-1)}
-                          aria-label={`Previous ${label} photo`}
-                          className="mca-btn-secondary grid h-7 w-7 cursor-pointer place-items-center rounded-md border border-[var(--border)] bg-[var(--surface)] text-[var(--gold-light)] transition hover:border-[var(--border-gold)]"
-                        >
-                          <ChevronLeft className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleCatStep(1)}
-                          aria-label={`Next ${label} photo`}
-                          className="mca-btn-secondary grid h-7 w-7 cursor-pointer place-items-center rounded-md border border-[var(--border)] bg-[var(--surface)] text-[var(--gold-light)] transition hover:border-[var(--border-gold)]"
-                        >
-                          <ChevronRight className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
+                      <span className="shrink-0 text-[0.74rem] font-semibold text-[var(--text-muted)]">
+                        {currentIndex + 1} / {catItems.length}
+                      </span>
                     )}
                   </div>
 
-                  {/* Compact Category Photo Frame */}
-                  <div
-                    onClick={() => {
-                      if (!currentCatItem) return;
-                      setSelectedHighlightId(currentCatItem.id);
-                      setLightboxOpen(true);
-                    }}
-                    className={`group relative flex h-[220px] items-center justify-center overflow-hidden bg-[var(--bg-alt)] sm:h-[260px] ${
-                      currentCatItem ? 'cursor-zoom-in' : ''
-                    }`}
-                  >
+                  {/* Landscape Category Photo Frame */}
+                  <div className="relative aspect-[16/10] w-full overflow-hidden bg-[var(--bg-alt)]">
                     {currentCatItem ? (
                       currentCatItem.imageDataUrl ? (
-                        <>
-                          <img
-                            src={currentCatItem.imageDataUrl}
-                            alt=""
-                            aria-hidden="true"
-                            className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-25 blur-xl"
-                          />
-                          <div className="pointer-events-none absolute inset-0 bg-black/20" />
-                          <img
-                            src={currentCatItem.imageDataUrl}
-                            alt={currentCatItem.title}
-                            className="relative z-10 h-full w-auto max-w-full object-contain px-10 py-2 transition duration-200 group-hover:scale-[1.02] sm:px-14"
-                          />
-                        </>
+                        <img
+                          src={currentCatItem.imageDataUrl}
+                          alt={currentCatItem.title}
+                          loading="lazy"
+                          decoding="async"
+                          className="h-full w-full object-cover"
+                        />
                       ) : (
                         <div className="mca-gallery-thumb relative z-10 flex h-full w-full flex-col items-center justify-center px-8 text-center text-[var(--gold-light)]">
                           <span className="text-[3.2rem] leading-none">
@@ -440,25 +467,31 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
                     )}
                   </div>
 
-                  {/* Minimal Footer — Expand Button Only */}
-                  <div className="mt-auto flex items-center justify-end border-t border-[var(--border)] bg-[var(--bg-alt)] px-4 py-2.5">
-                    <button
-                      type="button"
-                      disabled={!currentCatItem}
-                      onClick={() => {
-                        if (!currentCatItem) return;
-                        setSelectedHighlightId(currentCatItem.id);
-                        setLightboxOpen(true);
-                      }}
-                      className={`mca-btn-secondary inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[0.78rem] font-bold transition ${
-                        currentCatItem
-                          ? 'cursor-pointer hover:brightness-110'
-                          : 'cursor-not-allowed opacity-45'
-                      }`}
-                    >
-                      <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      View Full Photo
-                    </button>
+                  {/* Fixed Footer — Standardized Card Description + View Full Photo */}
+                  <div className="mt-auto flex flex-col gap-2.5 border-t border-[var(--border)] bg-[var(--bg-alt)] px-4 py-3">
+                    <p className="m-0 line-clamp-2 min-h-[2.35rem] text-[0.78rem] leading-snug text-[var(--text-muted)]">
+                      {GALLERY_CATEGORY_DETAILS[cat].desc}
+                    </p>
+                    <div className="flex items-center justify-end">
+                      <button
+                        type="button"
+                        disabled={!currentCatItem}
+                        onClick={() => {
+                          if (!currentCatItem) return;
+                          setLightboxSource('all');
+                          setLightboxItemId(currentCatItem.id);
+                          setLightboxOpen(true);
+                        }}
+                        className={`mca-btn-secondary inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[0.78rem] font-bold transition ${
+                          currentCatItem
+                            ? 'cursor-pointer hover:brightness-110'
+                            : 'cursor-not-allowed opacity-45'
+                        }`}
+                      >
+                        <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        View Full Photo
+                      </button>
+                    </div>
                   </div>
                 </div>
               );
@@ -468,12 +501,12 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
       </div>
 
       {/* Fullscreen Lightbox Modal */}
-      {lightboxOpen && activeHighlight && (
+      {lightboxOpen && activeLightboxItem && (
         <div
           className="fixed inset-0 z-[110] flex flex-col justify-between bg-black/94 p-4 backdrop-blur-xs sm:p-6"
           role="dialog"
           aria-modal="true"
-          aria-label={activeHighlight.title}
+          aria-label={activeLightboxItem.title}
           onClick={() => setLightboxOpen(false)}
         >
           <div
@@ -482,10 +515,10 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
           >
             <div className="flex flex-wrap items-center gap-2.5">
               <span className="rounded-md bg-[var(--gold)] px-2.5 py-1 text-[0.72rem] font-extrabold uppercase tracking-[0.05em] text-[#07142e]">
-                {CAT_LABELS[activeHighlight.cat]}
+                {CAT_LABELS[activeLightboxItem.cat]}
               </span>
               <span className="text-[0.86rem] font-semibold text-white/80">
-                {activeHighlightIndex + 1} of {items.length}
+                {activeLightboxIndex + 1} of {lightboxItems.length}
               </span>
             </div>
             <button
@@ -502,31 +535,31 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
             className="relative my-4 flex min-h-0 flex-1 items-center justify-center"
             onClick={(e) => e.stopPropagation()}
           >
-            {activeHighlight.imageDataUrl ? (
+            {activeLightboxItem.imageDataUrl ? (
               <img
-                src={activeHighlight.imageDataUrl}
-                alt={activeHighlight.title}
+                src={activeLightboxItem.imageDataUrl}
+                alt={activeLightboxItem.title}
                 className="max-h-full max-w-full rounded-lg object-contain"
               />
             ) : (
               <div className="flex flex-col items-center justify-center rounded-2xl border border-[var(--border-gold)] bg-[var(--surface)] px-10 py-14 text-center">
                 <span className="text-[5rem] leading-none">
-                  {activeHighlight.icon}
+                  {activeLightboxItem.icon}
                 </span>
                 <strong className="mt-4 text-[1.4rem] font-extrabold text-[var(--text)]">
-                  {activeHighlight.title}
+                  {activeLightboxItem.title}
                 </strong>
                 <p className="mb-0 mt-2 max-w-[46ch] text-[0.92rem] text-[var(--text-muted)]">
-                  {activeHighlight.desc}
+                  {activeLightboxItem.desc}
                 </p>
               </div>
             )}
 
-            {items.length > 1 && (
+            {lightboxItems.length > 1 && (
               <>
                 <button
                   type="button"
-                  onClick={() => handleStepHighlight(-1)}
+                  onClick={() => handleStepLightbox(-1)}
                   aria-label="Previous photo"
                   className="absolute left-2 top-1/2 inline-flex h-12 w-12 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-black/60 text-white transition hover:bg-black/90 sm:left-4"
                 >
@@ -534,7 +567,7 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => handleStepHighlight(1)}
+                  onClick={() => handleStepLightbox(1)}
                   aria-label="Next photo"
                   className="absolute right-2 top-1/2 inline-flex h-12 w-12 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-black/60 text-white transition hover:bg-black/90 sm:right-4"
                 >
@@ -548,12 +581,9 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
             className="mx-auto max-w-[72ch] text-center text-white"
             onClick={(e) => e.stopPropagation()}
           >
-            <strong className="block text-[1.1rem] font-bold">
-              {activeHighlight.title}
+            <strong className="block text-[1.08rem] font-bold">
+              {GALLERY_CATEGORY_DETAILS[activeLightboxItem.cat].title}
             </strong>
-            <p className="mb-0 mt-1 text-[0.88rem] text-white/75">
-              {activeHighlight.desc}
-            </p>
           </div>
         </div>
       )}

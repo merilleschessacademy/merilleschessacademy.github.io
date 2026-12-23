@@ -43,6 +43,7 @@ html = html.replace(/<script\s+type="module"[^>]*src="([^"]+)"[^>]*><\/script>/g
       js = js.split('./assets/aistudio/gcash_qr.png').join(gcashB64);
       js = js.split('/assets/aistudio/gcash_qr.png').join(gcashB64);
     }
+    js = js.split('</script>').join('<\\/script>');
     return `<script type="module">\n${js}\n</script>`;
   }
   return match;
@@ -58,7 +59,15 @@ if (fs.existsSync(logoPngPath)) {
 
 // Add embedded state placeholders in <head>
 if (!html.includes('id="mca-embedded-state"')) {
-  html = html.replace('</head>', '<script id="mca-embedded-state" type="application/json">{}</script>\n<script id="mca-embedded-data" type="application/json">{}</script>\n</head>');
+  html = html.replace(
+    '</head>',
+    '<script id="mca-embedded-state" type="application/json">{}</script>\n<script id="mca-embedded-assets" type="application/json">{}</script>\n<script id="mca-embedded-data" type="application/json">{}</script>\n</head>'
+  );
+} else if (!html.includes('id="mca-embedded-assets"')) {
+  html = html.replace(
+    '</head>',
+    '<script id="mca-embedded-assets" type="application/json">{}</script>\n</head>'
+  );
 }
 
 // Write to targets

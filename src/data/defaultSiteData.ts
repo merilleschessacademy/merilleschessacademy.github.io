@@ -19,6 +19,7 @@ import type {
   VoucherCode,
   VoucherScope,
 } from '../types';
+import { DRIVE_GALLERY_ITEMS } from './galleryManifest';
 
 export const DATA_KEY = 'mca-site-cms-v4';
 export const BOOKINGS_KEY = 'mca-online-bookings-v1';
@@ -33,6 +34,64 @@ export const THEME_KEY = 'mca-royal-theme';
 
 export const DEFAULT_LOGO_PATH = './assets/mca-logo.png';
 export const DEFAULT_GCASH_QR_PATH = './assets/aistudio/gcash_qr.png';
+export const DEFAULT_HOME_PHOTO_PATH =
+  './assets/defaults/coach_nezil_portrait.jpg';
+export const DEFAULT_ABOUT_COACH_PHOTO_PATH =
+  './assets/gallery/tournaments/tournaments-1.jpg';
+
+export const GALLERY_CATEGORY_DEFAULT_PHOTOS: Record<
+  GalleryItem['cat'],
+  string
+> = {
+  f2f: './assets/gallery/f2f/f2f-1.jpg',
+  online: './assets/gallery/online/online-1.jpg',
+  achievements: './assets/gallery/achievements/ach-1.jpg',
+  tournaments: './assets/gallery/tournaments/tournaments-1.jpg',
+  clinic: './assets/gallery/clinic/clinic-1.jpg',
+  officiating: './assets/gallery/officiating/officiating-1.jpg',
+};
+
+export const GALLERY_CATEGORY_DETAILS: Record<
+  GalleryItem['cat'],
+  { label: string; title: string; desc: string; icon: string }
+> = {
+  f2f: {
+    label: 'Face to Face',
+    title: 'Face to Face Classes',
+    desc: 'In-person coaching, guided board drills, and sparring sessions in Calapan City.',
+    icon: '♞',
+  },
+  online: {
+    label: 'Online',
+    title: 'Online Coaching',
+    desc: 'Personalized 1-on-1 online lessons and game analysis via Zoom, Lichess, and Chess.com.',
+    icon: '💻',
+  },
+  achievements: {
+    label: 'Students Achievements & Play',
+    title: 'Students Achievements & Play',
+    desc: 'MCA students competing, winning tournament awards, and enjoying competitive play.',
+    icon: '🏅',
+  },
+  tournaments: {
+    label: 'Tournaments',
+    title: 'Tournaments',
+    desc: 'Coach Nezil Merilles competing in local, regional, and national chess tournaments.',
+    icon: '🏆',
+  },
+  clinic: {
+    label: 'Sports Clinic & Workshop',
+    title: 'Sports Clinic & Workshop',
+    desc: 'Community chess clinics, school trainings, and interactive strategy workshops.',
+    icon: '📋',
+  },
+  officiating: {
+    label: 'Officiating',
+    title: 'Tournament Officiating',
+    desc: 'Licensed National Arbiter duties and official tournament supervision.',
+    icon: '⚖️',
+  },
+};
 
 export const FALLBACK_LOGO_SVG =
   'data:image/svg+xml;utf8,' +
@@ -96,80 +155,7 @@ export function formatOnlineDaysLabel(days?: number[]): string {
   return ordered.map((d) => names[d]).join(', ');
 }
 
-export const GALLERY_ITEMS: GalleryItem[] = [
-  {
-    id: 'g1',
-    cat: 'f2f',
-    icon: '♞',
-    subtitle: 'Weekend Classroom Batch',
-    title: 'Face-to-Face Training',
-    desc: 'Guided board drills and fundamentals in Bulusan, Calapan City.',
-  },
-  {
-    id: 'g2',
-    cat: 'tournaments',
-    icon: '🏆',
-    subtitle: 'Regional & National Events',
-    title: 'Batang Pinoy & MRAA',
-    desc: 'MCA athletes competing in city, regional, and national tournaments.',
-  },
-  {
-    id: 'g3',
-    cat: 'online',
-    icon: '💻',
-    subtitle: 'Zoom & Lichess / Chess.com',
-    title: '1-on-1 Online Coaching',
-    desc: 'Personalized opening prep and tournament game debriefs worldwide.',
-  },
-  {
-    id: 'g4',
-    cat: 'f2f',
-    icon: '⏱️',
-    subtitle: 'Clock Discipline',
-    title: 'Peer Sparring Sessions',
-    desc: 'Tournament clock practice and structured post-game analysis.',
-  },
-  {
-    id: 'g5',
-    cat: 'tournaments',
-    icon: '🥇',
-    subtitle: 'Podium Finishes',
-    title: 'Medalists & Qualifiers',
-    desc: 'Celebrating steady rating gains and competitive milestones.',
-  },
-  {
-    id: 'g6',
-    cat: 'online',
-    icon: '🌍',
-    subtitle: 'Global Students',
-    title: 'Worldwide Reach',
-    desc: 'Live 1-on-1 sessions synced across Manila and international timezones.',
-  },
-  {
-    id: 'g7',
-    cat: 'achievements',
-    icon: '🏅',
-    subtitle: 'Students Achievements & Play',
-    title: 'Student Milestones & Games',
-    desc: 'Highlights of MCA students winning awards, improving ratings, and enjoying chess.',
-  },
-  {
-    id: 'g8',
-    cat: 'clinic',
-    icon: '📋',
-    subtitle: 'Sports Clinic & Workshop',
-    title: 'Chess Clinics & Workshops',
-    desc: 'Community chess clinics, school trainings, and interactive strategy workshops.',
-  },
-  {
-    id: 'g9',
-    cat: 'officiating',
-    icon: '⚖️',
-    subtitle: 'Licensed Arbiter Duties',
-    title: 'Tournament Officiating',
-    desc: 'Professional tournament supervision and arbiter officiating across events.',
-  },
-];
+export const GALLERY_ITEMS: GalleryItem[] = DRIVE_GALLERY_ITEMS;
 
 export const DEFAULT_MERCH: MerchItem[] = [
   {
@@ -180,7 +166,7 @@ export const DEFAULT_MERCH: MerchItem[] = [
     sizes: 'XS, S, M, L, XL, XXL',
     desc: 'Comfortable cotton academy shirt featuring the Merilles Chess Academy crest. Ideal for training sessions and casual wear.',
     status: 'Available',
-    imageDataUrl: '',
+    imageDataUrl: './assets/defaults/merch_classic_tee.jpg',
     featured: true,
   },
   {
@@ -191,7 +177,7 @@ export const DEFAULT_MERCH: MerchItem[] = [
     sizes: 'XS, S, M, L, XL, XXL',
     desc: 'Royal blue and gold edition shirt built for academy classes, team events, and weekend sparring.',
     status: 'Pre-Order',
-    imageDataUrl: '',
+    imageDataUrl: './assets/defaults/merch_apparel.jpg',
     featured: false,
   },
   {
@@ -202,7 +188,7 @@ export const DEFAULT_MERCH: MerchItem[] = [
     sizes: 'S, M, L, XL, XXL',
     desc: 'Clean collared polo design for players, parents, and coaches representing MCA in local and regional tournaments.',
     status: 'Pre-Order',
-    imageDataUrl: '',
+    imageDataUrl: './assets/defaults/merch_tournament_polo.jpg',
     featured: false,
   },
 ];
@@ -243,8 +229,8 @@ export const DEFAULT_DATA: SiteData = {
   assets: {
     logoDataUrl: '',
     coachDataUrl: '',
-    homePhotoDataUrl: '',
-    aboutCoachPhotoDataUrl: '',
+    homePhotoDataUrl: DEFAULT_HOME_PHOTO_PATH,
+    aboutCoachPhotoDataUrl: DEFAULT_ABOUT_COACH_PHOTO_PATH,
     homePhotoPos: 'top',
     aboutCoachPhotoPos: 'top',
   },
@@ -495,7 +481,7 @@ export const DEFAULT_DATA: SiteData = {
       text: "Our son's Elo rating continues to climb and earned him a place to compete in Batang Pinoy 2026!",
     },
   ],
-  gallery: GALLERY_ITEMS.map((item) => ({ ...item, imageDataUrl: '' })),
+  gallery: GALLERY_ITEMS.map((item) => ({ ...item })),
   merch: DEFAULT_MERCH.map((item) => ({ ...item })),
   contact: {
     tagline:
@@ -552,6 +538,146 @@ export function getEmbeddedStateBundle(): EmbeddedStateBundle | null {
   }
 }
 
+let _cachedEmbeddedAssets: Record<string, string> | null = null;
+
+export function getEmbeddedAssetsMap(): Record<string, string> {
+  if (_cachedEmbeddedAssets) return _cachedEmbeddedAssets;
+  if (typeof document === 'undefined') return {};
+  try {
+    const el = document.getElementById('mca-embedded-assets');
+    if (!el || !el.textContent) {
+      _cachedEmbeddedAssets = {};
+      return _cachedEmbeddedAssets;
+    }
+    const text = el.textContent.trim();
+    if (!text || text === '{}' || text === 'null') {
+      _cachedEmbeddedAssets = {};
+      return _cachedEmbeddedAssets;
+    }
+    const parsed = JSON.parse(text) as Record<string, string>;
+    _cachedEmbeddedAssets = parsed && typeof parsed === 'object' ? parsed : {};
+    return _cachedEmbeddedAssets;
+  } catch {
+    _cachedEmbeddedAssets = {};
+    return _cachedEmbeddedAssets;
+  }
+}
+
+export function normalizeAssetKey(url: string): string {
+  const trimmed = (url || '').trim();
+  if (!trimmed) return '';
+  if (
+    trimmed.startsWith('data:') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('blob:')
+  ) {
+    return trimmed;
+  }
+  return `./${trimmed.replace(/^\.?\//, '')}`;
+}
+
+export function resolveEmbeddedAssetUrl(url?: string): string {
+  if (!url) return '';
+  const trimmed = url.trim();
+  if (!trimmed) return '';
+  if (
+    trimmed.startsWith('data:') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('blob:')
+  ) {
+    return trimmed;
+  }
+  const map = getEmbeddedAssetsMap();
+  if (map[trimmed]) return map[trimmed];
+  const normalized = normalizeAssetKey(trimmed);
+  if (map[normalized]) return map[normalized];
+  const rootSlash = `/${normalized.replace(/^\.\//, '')}`;
+  if (map[rootSlash]) return map[rootSlash];
+  return trimmed;
+}
+
+export function hydrateSiteDataAssets(data: SiteData): SiteData {
+  const map = getEmbeddedAssetsMap();
+  if (!map || Object.keys(map).length === 0) return data;
+  return {
+    ...data,
+    assets: {
+      ...data.assets,
+      logoDataUrl: data.assets.logoDataUrl
+        ? resolveEmbeddedAssetUrl(data.assets.logoDataUrl)
+        : '',
+      coachDataUrl: data.assets.coachDataUrl
+        ? resolveEmbeddedAssetUrl(data.assets.coachDataUrl)
+        : '',
+      homePhotoDataUrl: resolveEmbeddedAssetUrl(
+        data.assets.homePhotoDataUrl || DEFAULT_HOME_PHOTO_PATH
+      ),
+      aboutCoachPhotoDataUrl: resolveEmbeddedAssetUrl(
+        data.assets.aboutCoachPhotoDataUrl || DEFAULT_ABOUT_COACH_PHOTO_PATH
+      ),
+    },
+    paymentSettings: {
+      ...data.paymentSettings,
+      gcashQrDataUrl: resolveEmbeddedAssetUrl(
+        data.paymentSettings.gcashQrDataUrl || DEFAULT_GCASH_QR_PATH
+      ),
+    },
+    gallery: data.gallery.map((g) => ({
+      ...g,
+      imageDataUrl: resolveEmbeddedAssetUrl(g.imageDataUrl),
+    })),
+    merch: data.merch.map((m) => ({
+      ...m,
+      imageDataUrl: resolveEmbeddedAssetUrl(m.imageDataUrl),
+    })),
+  };
+}
+
+export function dehydrateSiteDataForStorage(
+  data: SiteData,
+  assetsMap?: Record<string, string>
+): SiteData {
+  const map = assetsMap || getEmbeddedAssetsMap();
+  const entries = Object.entries(map);
+  if (entries.length === 0) return data;
+
+  const reverseMap = new Map<string, string>();
+  for (const [key, dataUrl] of entries) {
+    if (dataUrl && !reverseMap.has(dataUrl)) {
+      reverseMap.set(dataUrl, normalizeAssetKey(key));
+    }
+  }
+  const compact = (val?: string) => {
+    if (!val) return '';
+    return reverseMap.get(val) ?? val;
+  };
+
+  return {
+    ...data,
+    assets: {
+      ...data.assets,
+      logoDataUrl: compact(data.assets.logoDataUrl),
+      coachDataUrl: compact(data.assets.coachDataUrl),
+      homePhotoDataUrl: compact(data.assets.homePhotoDataUrl),
+      aboutCoachPhotoDataUrl: compact(data.assets.aboutCoachPhotoDataUrl),
+    },
+    paymentSettings: {
+      ...data.paymentSettings,
+      gcashQrDataUrl: compact(data.paymentSettings.gcashQrDataUrl),
+    },
+    gallery: data.gallery.map((g) => ({
+      ...g,
+      imageDataUrl: compact(g.imageDataUrl),
+    })),
+    merch: data.merch.map((m) => ({
+      ...m,
+      imageDataUrl: compact(m.imageDataUrl),
+    })),
+  };
+}
+
 export function cloneData<T>(obj: T): T {
   return JSON.parse(JSON.stringify(obj)) as T;
 }
@@ -579,7 +705,7 @@ export function loadInitialSiteData(): SiteData {
           'Merilles Chess Academy helps beginners build solid habits and prepares competitive players for regional and national tournaments through clear, patient instruction. Choose between private 1-on-1 online lessons from Monday to Friday, or join our weekend classroom batches in Calapan City.';
         const isOldLead = parsed.hero.lead === oldDefaultLead;
 
-        return {
+        return hydrateSiteDataAssets({
           ...cloneData(DEFAULT_DATA),
           ...parsed,
           hero: {
@@ -678,8 +804,17 @@ export function loadInitialSiteData(): SiteData {
           assets: {
             logoDataUrl: parsed.assets?.logoDataUrl ?? '',
             coachDataUrl: parsed.assets?.coachDataUrl ?? '',
-            homePhotoDataUrl: parsed.assets?.homePhotoDataUrl ?? '',
-            aboutCoachPhotoDataUrl: parsed.assets?.aboutCoachPhotoDataUrl ?? '',
+            homePhotoDataUrl:
+              !parsed.assets?.homePhotoDataUrl ||
+              parsed.assets.homePhotoDataUrl === './assets/defaults/coach_nezil.jpg'
+                ? DEFAULT_HOME_PHOTO_PATH
+                : parsed.assets.homePhotoDataUrl,
+            aboutCoachPhotoDataUrl:
+              !parsed.assets?.aboutCoachPhotoDataUrl ||
+              parsed.assets.aboutCoachPhotoDataUrl ===
+                './assets/defaults/coach_nezil.jpg'
+                ? DEFAULT_ABOUT_COACH_PHOTO_PATH
+                : parsed.assets.aboutCoachPhotoDataUrl,
             homePhotoPos: parsed.assets?.homePhotoPos ?? 'top',
             aboutCoachPhotoPos: parsed.assets?.aboutCoachPhotoPos ?? 'top',
           },
@@ -781,19 +916,82 @@ export function loadInitialSiteData(): SiteData {
             : cloneData(DEFAULT_DATA.paymentSettings),
           gallery:
             Array.isArray(parsed.gallery) && parsed.gallery.length
-              ? parsed.gallery
+              ? (() => {
+                  const hasCurrentGalleryStructure = parsed.gallery.some(
+                    (g) =>
+                      g.imageDataUrl?.includes('./assets/gallery/') ||
+                      GALLERY_ITEMS.some((d) => d.id === g.id)
+                  );
+                  const normalizeStoredItems = (list: GalleryItem[]) =>
+                    list.map((g) => {
+                      const details = GALLERY_CATEGORY_DETAILS[g.cat];
+                      return details
+                        ? {
+                            ...g,
+                            icon: details.icon,
+                            subtitle: details.label,
+                            title: details.title,
+                            desc: details.desc,
+                          }
+                        : g;
+                    });
+                  if (!hasCurrentGalleryStructure) {
+                    const customUploads = normalizeStoredItems(
+                      parsed.gallery.filter((g) =>
+                        g.imageDataUrl?.startsWith('data:')
+                      )
+                    );
+                    return [...customUploads, ...cloneData(DEFAULT_DATA.gallery)];
+                  }
+                  const hasAnyExplicitFeatured = parsed.gallery.some(
+                    (g) => g.featured !== undefined
+                  );
+                  return normalizeStoredItems(
+                    parsed.gallery.map((g) => {
+                      const defaultMatch = GALLERY_ITEMS.find(
+                        (d) => d.id === g.id
+                      );
+                      const fallbackImg =
+                        defaultMatch?.imageDataUrl ||
+                        GALLERY_CATEGORY_DEFAULT_PHOTOS[g.cat] ||
+                        './assets/gallery/f2f/f2f-1.jpg';
+                      return {
+                        ...g,
+                        imageDataUrl:
+                          g.imageDataUrl &&
+                          !g.imageDataUrl.startsWith('./assets/defaults/')
+                            ? g.imageDataUrl
+                            : fallbackImg,
+                        featured: hasAnyExplicitFeatured
+                          ? g.featured
+                          : (defaultMatch?.featured ?? false),
+                      };
+                    })
+                  );
+                })()
               : cloneData(DEFAULT_DATA.gallery),
           merch:
             Array.isArray(parsed.merch) && parsed.merch.length
-              ? parsed.merch
+              ? parsed.merch.map((m) => {
+                  const defaultMatch = DEFAULT_MERCH.find(
+                    (d) => d.id === m.id
+                  );
+                  return {
+                    ...m,
+                    imageDataUrl:
+                      m.imageDataUrl ||
+                      defaultMatch?.imageDataUrl ||
+                      './assets/defaults/merch_apparel.jpg',
+                  };
+                })
               : cloneData(DEFAULT_DATA.merch),
-        };
+        });
       }
     }
   } catch {
     // Fallback to default data if storage is unavailable or corrupted
   }
-  return cloneData(DEFAULT_DATA);
+  return hydrateSiteDataAssets(cloneData(DEFAULT_DATA));
 }
 
 export const PHP_PER_USD = 58;

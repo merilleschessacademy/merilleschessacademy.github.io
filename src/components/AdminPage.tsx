@@ -57,25 +57,35 @@ import type {
   VoucherScope,
 } from '../types';
 import {
+  DEFAULT_ABOUT_COACH_PHOTO_PATH,
   DEFAULT_COACH_RATINGS,
   DEFAULT_DATA,
   DEFAULT_ENROLLMENT_AVAILABILITY,
   DEFAULT_F2F_PRESETS,
   DEFAULT_GCASH_QR_PATH,
+  DEFAULT_HOME_PHOTO_PATH,
+  DEFAULT_LOGO_PATH,
   ENROLLMENT_STATUSES,
   FALLBACK_COACH_SVG,
   FALLBACK_LOGO_SVG,
+  GALLERY_CATEGORY_DEFAULT_PHOTOS,
+  GALLERY_CATEGORY_DETAILS,
   MERCH_ORDER_STATUSES,
+  type EmbeddedStateBundle,
   cloneData,
   compressImageFile,
+  dehydrateSiteDataForStorage,
   formatOnlineDaysLabel,
   formatTransactionDate,
   generateUniqueVoucherCode,
+  getEmbeddedAssetsMap,
   getTransactionStatusClasses,
   getTransactionStatusOptions,
   getTransactionTypeLabel,
   getVoucherScopeLabel,
   isTransactionPrevious,
+  normalizeAssetKey,
+  resolveEmbeddedAssetUrl,
 } from '../data/defaultSiteData';
 
 type AdminTabId =
@@ -120,6 +130,7 @@ interface AdminPageProps {
   onToggleVoucherActive?: (id: string) => void;
   onDeleteVoucher?: (id: string) => void;
   onToggleReturningTutee?: (studentId: string) => void;
+  onDeleteEnrollee?: (studentId: string) => void;
   onNavigate: (route: RouteId) => void;
 }
 
@@ -143,7 +154,7 @@ const ADMIN_TAB_GROUPS: {
       { id: 'tab-classes', label: 'Classes, Times & Elite TBA', icon: BookOpen },
       { id: 'tab-calendar', label: 'Online Calendar Slots', icon: CalendarClock },
       { id: 'tab-f2f', label: 'F2F Dates, Rates & Payments', icon: CalendarDays },
-      { id: 'tab-vouchers', label: 'Vouchers & Returning Tutees', icon: TicketPercent },
+      { id: 'tab-vouchers', label: 'Vouchers & Student Accounts', icon: TicketPercent },
       { id: 'tab-merch', label: 'Merchandise & Prices', icon: ShoppingBag },
     ],
   },
@@ -196,6 +207,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   onToggleVoucherActive,
   onDeleteVoucher,
   onToggleReturningTutee,
+  onDeleteEnrollee,
   onNavigate,
 }) => {
   const [activeTab, setActiveTab] = useState<AdminTabId>('tab-assets');
@@ -217,6 +229,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [voucherSearch, setVoucherSearch] = useState('');
   const [copiedVoucherKey, setCopiedVoucherKey] = useState('');
   const [studentSearch, setStudentSearch] = useState('');
+  const [confirmDeleteStudentId, setConfirmDeleteStudentId] = useState<
+    string | null
+  >(null);
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPass, setLoginPass] = useState('');
   const [loginError, setLoginError] = useState('');
@@ -255,7 +270,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     cloneData(siteData.gallery)
   );
   const [galleryFilterCat, setGalleryFilterCat] = useState<
-    'all' | GalleryItem['cat']
+    'all' | 'featured' | GalleryItem['cat']
   >('all');
   const [draggedGalleryId, setDraggedGalleryId] = useState<string | null>(null);
   const [dragOverGalleryId, setDragOverGalleryId] = useState<string | null>(null);
@@ -273,6 +288,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
   const [feedback, setFeedback] = useState<Record<string, string>>({});
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [isExportingHtml, setIsExportingHtml] = useState(false);
+  const [exportProgress, setExportProgress] = useState('');
 
   useEffect(() => {
     setEliteTitle(siteData.eliteSectionTitle);
@@ -435,17 +452,20 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const handleRemoveHomePhoto = () => {
     onUpdateSiteData({
       ...siteData,
-      assets: { ...siteData.assets, homePhotoDataUrl: '' },
+      assets: { ...siteData.assets, homePhotoDataUrl: DEFAULT_HOME_PHOTO_PATH },
     });
-    setTabFeedback('assets', 'Home Page photo reset.');
+    setTabFeedback('assets', 'Home Page photo restored to default photo.');
   };
 
   const handleRemoveAboutCoachPhoto = () => {
     onUpdateSiteData({
       ...siteData,
-      assets: { ...siteData.assets, aboutCoachPhotoDataUrl: '' },
+      assets: {
+        ...siteData.assets,
+        aboutCoachPhotoDataUrl: DEFAULT_ABOUT_COACH_PHOTO_PATH,
+      },
     });
-    setTabFeedback('assets', 'About Coach photo reset.');
+    setTabFeedback('assets', 'About Coach photo restored to default photo.');
   };
 
   const handleResetAssets = () => {
@@ -454,31 +474,173 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       assets: {
         logoDataUrl: '',
         coachDataUrl: '',
-        homePhotoDataUrl: '',
-        aboutCoachPhotoDataUrl: '',
+        homePhotoDataUrl: DEFAULT_HOME_PHOTO_PATH,
+        aboutCoachPhotoDataUrl: DEFAULT_ABOUT_COACH_PHOTO_PATH,
       },
     });
     setTabFeedback(
       'assets',
-      'Images reset to default paths (/assets/mca-logo.png and placeholders).'
+      'Images reset to default logo and academy coach photos.'
     );
   };
 
   const handleDownloadStandaloneHtml = async () => {
+    if (isExportingHtml) return;
+    setIsExportingHtml(true);
+    setExportProgress('Preparing template...');
     try {
-      const res = await fetch('./assets/aistudio/index_1cfb3589.html');
-      if (!res.ok) throw new Error('Template unavailable');
-      const rawHtml = await res.text();
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(rawHtml, 'text/html');
-      const embeddedTag = doc.querySelector('#mca-embedded-data');
-      if (embeddedTag) {
-        embeddedTag.textContent = JSON.stringify(siteData).replace(
-          /</g,
-          '\\u003c'
+      let rawHtml = '';
+      for (const tplUrl of [
+        './assets/aistudio/index_1cfb3589.html',
+        './standalone.html',
+      ]) {
+        try {
+          const res = await fetch(tplUrl, { cache: 'no-store' });
+          if (res.ok) {
+            const txt = await res.text();
+            if (txt.includes('id="root"')) {
+              rawHtml = txt;
+              break;
+            }
+          }
+        } catch {
+          // Try next template URL
+        }
+      }
+      if (!rawHtml) throw new Error('Template unavailable');
+
+      const assetsMap: Record<string, string> = { ...getEmbeddedAssetsMap() };
+      const rawCandidates: (string | undefined)[] = [
+        DEFAULT_LOGO_PATH,
+        DEFAULT_HOME_PHOTO_PATH,
+        DEFAULT_ABOUT_COACH_PHOTO_PATH,
+        DEFAULT_GCASH_QR_PATH,
+        ...Object.values(GALLERY_CATEGORY_DEFAULT_PHOTOS),
+        siteData.assets.logoDataUrl,
+        siteData.assets.homePhotoDataUrl,
+        siteData.assets.aboutCoachPhotoDataUrl,
+        siteData.assets.coachDataUrl,
+        siteData.paymentSettings.gcashQrDataUrl,
+        ...siteData.merch.map((m) => m.imageDataUrl),
+        ...siteData.gallery.map((g) => g.imageDataUrl),
+      ];
+      const candidateUrls = new Set<string>(
+        rawCandidates.filter((u): u is string => typeof u === 'string' && u.length > 0)
+      );
+
+      const toFetch: { key: string; url: string }[] = [];
+      for (const rawUrl of candidateUrls) {
+        const trimmed = (rawUrl || '').trim();
+        if (
+          !trimmed ||
+          trimmed.startsWith('data:') ||
+          trimmed.startsWith('blob:') ||
+          trimmed.startsWith('http://') ||
+          trimmed.startsWith('https://')
+        ) {
+          continue;
+        }
+        const key = normalizeAssetKey(trimmed);
+        if (assetsMap[key]?.startsWith('data:')) continue;
+        const already = resolveEmbeddedAssetUrl(key);
+        if (already.startsWith('data:')) {
+          assetsMap[key] = already;
+          continue;
+        }
+        toFetch.push({ key, url: key });
+      }
+
+      const fetchAsDataUrl = async (url: string): Promise<string> => {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`Failed to fetch ${url}`);
+        const blob = await res.blob();
+        return await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () =>
+            typeof reader.result === 'string'
+              ? resolve(reader.result)
+              : reject(new Error('Invalid image read'));
+          reader.onerror = () =>
+            reject(reader.error || new Error('FileReader error'));
+          reader.readAsDataURL(blob);
+        });
+      };
+
+      const BATCH_SIZE = 12;
+      let done = 0;
+      for (let i = 0; i < toFetch.length; i += BATCH_SIZE) {
+        const batch = toFetch.slice(i, i + BATCH_SIZE);
+        setExportProgress(
+          `Embedding photos (${Math.min(done + batch.length, toFetch.length)}/${toFetch.length})...`
+        );
+        await Promise.all(
+          batch.map(async ({ key, url }) => {
+            try {
+              const dataUrl = await fetchAsDataUrl(url);
+              assetsMap[key] = dataUrl;
+            } catch {
+              // Skip unreachable optional asset paths cleanly
+            } finally {
+              done += 1;
+            }
+          })
         );
       }
-      const htmlOut = '<!DOCTYPE html>\n' + doc.documentElement.outerHTML;
+
+      setExportProgress('Packaging index.html...');
+
+      const compactSiteData = dehydrateSiteDataForStorage(siteData, assetsMap);
+      const bundle: EmbeddedStateBundle = {
+        siteData: compactSiteData,
+        bookedMap,
+        adminAuth,
+        enrollees,
+        transactions,
+        inquiries,
+        vouchers,
+        exportedAt: new Date().toISOString(),
+      };
+
+      const serializeJsonForHtml = (payload: unknown) =>
+        JSON.stringify(payload).replace(/</g, '\\u003c');
+
+      const upsertJsonScriptInHtml = (
+        sourceHtml: string,
+        id: string,
+        payload: unknown
+      ): string => {
+        const jsonText = serializeJsonForHtml(payload);
+        const tagRe = new RegExp(
+          `<script[^>]*id=["']${id}["'][^>]*>[\\s\\S]*?<\\/script>`,
+          'i'
+        );
+        const replacementTag = `<script id="${id}" type="application/json">${jsonText}</script>`;
+        if (tagRe.test(sourceHtml)) {
+          return sourceHtml.replace(tagRe, () => replacementTag);
+        }
+        return sourceHtml.replace('</head>', () => `${replacementTag}\n</head>`);
+      };
+
+      let htmlOut = rawHtml;
+      htmlOut = upsertJsonScriptInHtml(htmlOut, 'mca-embedded-state', bundle);
+      htmlOut = upsertJsonScriptInHtml(
+        htmlOut,
+        'mca-embedded-assets',
+        assetsMap
+      );
+      htmlOut = upsertJsonScriptInHtml(htmlOut, 'mca-embedded-data', {});
+
+      const embeddedLogo =
+        (siteData.assets.logoDataUrl?.startsWith('data:') &&
+          siteData.assets.logoDataUrl) ||
+        assetsMap[normalizeAssetKey(DEFAULT_LOGO_PATH)] ||
+        '';
+      if (embeddedLogo) {
+        htmlOut = htmlOut.replace(
+          /<link([^>]*rel=["']icon["'][^>]*)href=["'][^"']*["']([^>]*)>/i,
+          (_m, pre, post) => `<link${pre}href="${embeddedLogo}"${post}>`
+        );
+      }
       const blob = new Blob([htmlOut], { type: 'text/html;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -486,15 +648,18 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       a.download = 'index.html';
       a.click();
       URL.revokeObjectURL(url);
-      setTabFeedback(
-        'backup',
-        'Standalone index.html downloaded with all current edits embedded.'
-      );
+
+      const embeddedMsg = `Standalone index.html downloaded with all ${siteData.gallery.length} gallery photos, logo, coach photos, and edits embedded!`;
+      setTabFeedback('backup', embeddedMsg);
+      setTabFeedback('assets', embeddedMsg);
     } catch {
-      setTabFeedback(
-        'backup',
-        'Unable to export standalone HTML right now. Use JSON backup instead.'
-      );
+      const errMsg =
+        'Unable to export standalone HTML right now. Use JSON backup instead.';
+      setTabFeedback('backup', errMsg);
+      setTabFeedback('assets', errMsg);
+    } finally {
+      setIsExportingHtml(false);
+      setExportProgress('');
     }
   };
 
@@ -936,58 +1101,21 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     });
   };
 
-  const handleAddGalleryItem = (cat: GalleryItem['cat']) => {
-    const presets: Record<
-      GalleryItem['cat'],
-      { icon: string; subtitle: string; title: string; desc: string }
-    > = {
-      f2f: {
-        icon: '♞',
-        subtitle: 'Face to Face',
-        title: 'Face to Face Training Photo',
-        desc: 'In-person coaching and sparring session in Calapan City.',
-      },
-      online: {
-        icon: '💻',
-        subtitle: 'Online',
-        title: 'Online Coaching Session',
-        desc: 'Private online coaching snapshot via Zoom & Lichess / Chess.com.',
-      },
-      achievements: {
-        icon: '🏆',
-        subtitle: 'Students Achievements & Play',
-        title: 'Student Achievement & Play',
-        desc: 'Describe this student milestone, award, or memorable game.',
-      },
-      tournaments: {
-        icon: '🥇',
-        subtitle: 'Tournaments',
-        title: 'Tournament Highlight',
-        desc: 'MCA athletes competing in regional or national events.',
-      },
-      clinic: {
-        icon: '📋',
-        subtitle: 'Sports Clinic & Workshop',
-        title: 'Sports Clinic & Workshop',
-        desc: 'Chess clinic, school training, or interactive workshop session.',
-      },
-      officiating: {
-        icon: '⚖️',
-        subtitle: 'Officiating',
-        title: 'Tournament Officiating',
-        desc: 'Licensed arbiter and tournament officiating highlight.',
-      },
-    };
-    const p = presets[cat];
+  const handleAddGalleryItem = (
+    cat: GalleryItem['cat'],
+    featured = false
+  ) => {
+    const p = GALLERY_CATEGORY_DETAILS[cat];
     setGalleryDraft((prev) => [
       {
         id: `gal-${Date.now()}`,
         cat,
         icon: p.icon,
-        subtitle: p.subtitle,
+        subtitle: p.label,
         title: p.title,
         desc: p.desc,
-        imageDataUrl: '',
+        imageDataUrl: GALLERY_CATEGORY_DEFAULT_PHOTOS[cat],
+        featured,
       },
       ...prev,
     ]);
@@ -999,48 +1127,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   ) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
-    const presets: Record<
-      GalleryItem['cat'],
-      { icon: string; subtitle: string; title: string; desc: string }
-    > = {
-      f2f: {
-        icon: '♞',
-        subtitle: 'Face to Face',
-        title: 'Face to Face Photo',
-        desc: 'In-person coaching and sparring session in Calapan City.',
-      },
-      online: {
-        icon: '💻',
-        subtitle: 'Online',
-        title: 'Online Coaching Session',
-        desc: 'Private online coaching snapshot via Zoom & Lichess.',
-      },
-      achievements: {
-        icon: '🏆',
-        subtitle: 'Students Achievements & Play',
-        title: 'Student Achievement & Play',
-        desc: 'Student milestone, award, or game highlight captured.',
-      },
-      tournaments: {
-        icon: '🥇',
-        subtitle: 'Tournaments',
-        title: 'Tournament Highlight',
-        desc: 'MCA athletes competing in regional or national events.',
-      },
-      clinic: {
-        icon: '📋',
-        subtitle: 'Sports Clinic & Workshop',
-        title: 'Sports Clinic & Workshop',
-        desc: 'Chess clinic, school training, or interactive workshop session.',
-      },
-      officiating: {
-        icon: '⚖️',
-        subtitle: 'Officiating',
-        title: 'Officiating Photo',
-        desc: 'Licensed arbiter and tournament officiating highlight.',
-      },
-    };
-    const p = presets[cat];
+    const p = GALLERY_CATEGORY_DETAILS[cat];
     let loadedCount = 0;
     const newItems: GalleryItem[] = [];
     const fileList = Array.from(files);
@@ -1051,8 +1138,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           id: `gal-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`,
           cat,
           icon: p.icon,
-          subtitle: p.subtitle,
-          title: `${p.title} ${index + 1}`,
+          subtitle: p.label,
+          title: p.title,
           desc: p.desc,
           imageDataUrl: dataUrl,
         });
@@ -1061,7 +1148,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           setGalleryDraft((prev) => [...newItems, ...prev]);
           setTabFeedback(
             'gallery',
-            `Successfully uploaded ${fileList.length} photos to ${p.subtitle}! Click 'Save All Gallery & Achievement Photos' to apply.`
+            `Successfully uploaded ${fileList.length} photos to ${p.label}! Click 'Save Gallery' to apply.`
           );
         }
       });
@@ -1122,7 +1209,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         sizes: 'XS, S, M, L, XL, XXL',
         desc: 'Describe your shirt or academy merchandise here.',
         status: 'Available',
-        imageDataUrl: '',
+        imageDataUrl: './assets/defaults/merch_apparel.jpg',
         featured: false,
       },
       ...prev,
@@ -1394,10 +1481,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
               <hr className="my-4 border-0 border-t border-[var(--border)]" />
               <button
                 type="button"
+                disabled={isExportingHtml}
                 onClick={handleDownloadStandaloneHtml}
-                className="mca-btn-primary mb-2 w-full cursor-pointer rounded-lg px-3 py-2 text-[0.8rem] font-bold transition hover:brightness-105"
+                className="mca-btn-primary mb-2 w-full cursor-pointer rounded-lg px-3 py-2 text-[0.8rem] font-bold transition hover:brightness-105 disabled:cursor-wait disabled:opacity-75"
               >
-                Download Standalone HTML
+                {isExportingHtml
+                  ? exportProgress || 'Exporting...'
+                  : 'Download Standalone HTML'}
               </button>
               <button
                 type="button"
@@ -1761,7 +1851,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         onClick={() => setActiveTab('tab-vouchers')}
                         className="mca-btn-secondary cursor-pointer rounded-lg px-3.5 py-2 text-[0.8rem] font-bold"
                       >
-                        Vouchers &amp; Returning Tutees ({vouchers.filter((v) => v.active).length} active)
+                        Vouchers &amp; Student Accounts ({enrollees.length} accounts ·{' '}
+                        {vouchers.filter((v) => v.active).length} active)
                       </button>
                       <button
                         type="button"
@@ -2487,10 +2578,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   {/* Sticky Save & Category Filter Toolbar */}
                   {(() => {
                     const GALLERY_CAT_TABS: {
-                      id: 'all' | GalleryItem['cat'];
+                      id: 'all' | 'featured' | GalleryItem['cat'];
                       label: string;
                     }[] = [
                       { id: 'all', label: 'All' },
+                      { id: 'featured', label: '★ Highlights' },
                       { id: 'f2f', label: 'Face to Face' },
                       { id: 'online', label: 'Online' },
                       {
@@ -2504,9 +2596,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     const visibleItems =
                       galleryFilterCat === 'all'
                         ? galleryDraft
-                        : galleryDraft.filter(
-                            (g) => g.cat === galleryFilterCat
-                          );
+                        : galleryFilterCat === 'featured'
+                          ? galleryDraft.filter((g) => Boolean(g.featured))
+                          : galleryDraft.filter(
+                              (g) => g.cat === galleryFilterCat
+                            );
                     const visibleIds = visibleItems.map((g) => g.id);
 
                     return (
@@ -2522,7 +2616,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                 )
                               </h3>
                               <span className="text-[0.74rem] text-[var(--text-muted)]">
-                                Drag cards or use ← → to sort order
+                                Click ★ to select Academy Highlights · Drag or use ← → to sort
                               </span>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
@@ -2530,9 +2624,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                 type="button"
                                 onClick={() =>
                                   handleAddGalleryItem(
-                                    galleryFilterCat === 'all'
+                                    galleryFilterCat === 'all' ||
+                                      galleryFilterCat === 'featured'
                                       ? 'f2f'
-                                      : galleryFilterCat
+                                      : galleryFilterCat,
+                                    galleryFilterCat === 'featured'
                                   )
                                 }
                                 className="mca-btn-secondary cursor-pointer rounded-lg px-3 py-1.5 text-[0.78rem] font-bold"
@@ -2554,8 +2650,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                               const count =
                                 tab.id === 'all'
                                   ? galleryDraft.length
-                                  : galleryDraft.filter((g) => g.cat === tab.id)
-                                      .length;
+                                  : tab.id === 'featured'
+                                    ? galleryDraft.filter((g) =>
+                                        Boolean(g.featured)
+                                      ).length
+                                    : galleryDraft.filter(
+                                        (g) => g.cat === tab.id
+                                      ).length;
                               const active = galleryFilterCat === tab.id;
                               return (
                                 <button
@@ -2583,9 +2684,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
 
                         {visibleItems.length === 0 ? (
                           <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--bg-alt)] p-8 text-center text-[0.86rem] text-[var(--text-muted)]">
-                            No photos in this category yet. Use the Bulk
-                            Uploader above or click <strong>+ Add Photo</strong>
-                            .
+                            {galleryFilterCat === 'featured'
+                              ? 'No highlight photos selected yet. Switch to All and click ★ on any photo card to add it to Academy Highlights.'
+                              : 'No photos in this category yet. Use the Bulk Uploader above or click + Add Photo.'}
                           </div>
                         ) : (
                           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
@@ -2645,6 +2746,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                       <img
                                         src={item.imageDataUrl}
                                         alt={item.title}
+                                        loading="lazy"
+                                        decoding="async"
                                         draggable={false}
                                         className="h-full w-full object-cover"
                                       />
@@ -2668,34 +2771,45 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                       type="button"
                                       title={
                                         item.featured
-                                          ? 'Remove from highlights'
-                                          : 'Set as highlight'
+                                          ? 'Remove from Academy Highlights'
+                                          : 'Add to Academy Highlights'
                                       }
                                       aria-label={
                                         item.featured
-                                          ? 'Remove from highlights'
-                                          : 'Set as highlight'
+                                          ? 'Remove from Academy Highlights'
+                                          : 'Add to Academy Highlights'
                                       }
-                                      onClick={() =>
-                                        setGalleryDraft((prev) =>
-                                          prev.map((g) =>
-                                            g.id === item.id
-                                              ? { ...g, featured: !g.featured }
-                                              : g
-                                          )
-                                        )
-                                      }
-                                      className={`absolute right-1.5 top-1.5 grid h-7 w-7 cursor-pointer place-items-center rounded-md border backdrop-blur-xs transition ${
+                                      onClick={() => {
+                                        const nextFeatured = !item.featured;
+                                        const nextList = galleryDraft.map((g) =>
+                                          g.id === item.id
+                                            ? { ...g, featured: nextFeatured }
+                                            : g
+                                        );
+                                        setGalleryDraft(nextList);
+                                        onUpdateSiteData({
+                                          ...siteData,
+                                          gallery: cloneData(nextList),
+                                        });
+                                        setTabFeedback(
+                                          'gallery',
+                                          nextFeatured
+                                            ? 'Added to Academy Highlights on the public Gallery page!'
+                                            : 'Removed from Academy Highlights.'
+                                        );
+                                      }}
+                                      className={`absolute right-1.5 top-1.5 inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border px-2 text-[0.68rem] font-extrabold backdrop-blur-xs transition ${
                                         item.featured
                                           ? 'border-[var(--gold)] bg-[var(--gold)] text-[#07142e]'
-                                          : 'border-white/25 bg-black/65 text-white/85 hover:bg-black/85'
+                                          : 'border-white/25 bg-black/65 text-white/90 hover:bg-black/85'
                                       }`}
                                     >
                                       <Star
-                                        className={`h-3.5 w-3.5 ${
+                                        className={`h-3 w-3 ${
                                           item.featured ? 'fill-current' : ''
                                         }`}
                                       />
+                                      {item.featured ? 'Highlight' : 'Highlight'}
                                     </button>
                                   </div>
 
@@ -2705,19 +2819,26 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                       aria-label="Photo category"
                                       className="w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[0.72rem] font-semibold text-[var(--text)] focus:border-[var(--border-gold)] focus:outline-none"
                                       value={item.cat}
-                                      onChange={(e) =>
+                                      onChange={(e) => {
+                                        const nextCat = e.target
+                                          .value as GalleryItem['cat'];
+                                        const details =
+                                          GALLERY_CATEGORY_DETAILS[nextCat];
                                         setGalleryDraft((prev) =>
                                           prev.map((g) =>
                                             g.id === item.id
                                               ? {
                                                   ...g,
-                                                  cat: e.target
-                                                    .value as GalleryItem['cat'],
+                                                  cat: nextCat,
+                                                  icon: details.icon,
+                                                  subtitle: details.label,
+                                                  title: details.title,
+                                                  desc: details.desc,
                                                 }
                                               : g
                                           )
-                                        )
-                                      }
+                                        );
+                                      }}
                                     >
                                       <option value="f2f">Face to Face</option>
                                       <option value="online">Online</option>
@@ -3194,15 +3315,17 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                               );
                             }
                           )}
-                          {siteData.assets.homePhotoDataUrl && (
-                            <button
-                              type="button"
-                              onClick={handleRemoveHomePhoto}
-                              className="mca-btn-danger ml-2 cursor-pointer rounded-md px-2 py-0.5 text-[0.72rem] font-bold"
-                            >
-                              Remove
-                            </button>
-                          )}
+                          {siteData.assets.homePhotoDataUrl &&
+                            siteData.assets.homePhotoDataUrl !==
+                              DEFAULT_HOME_PHOTO_PATH && (
+                              <button
+                                type="button"
+                                onClick={handleRemoveHomePhoto}
+                                className="mca-btn-danger ml-2 cursor-pointer rounded-md px-2 py-0.5 text-[0.72rem] font-bold"
+                              >
+                                Reset to Default
+                              </button>
+                            )}
                         </div>
                       </div>
                     </div>
@@ -3275,15 +3398,17 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                               );
                             }
                           )}
-                          {siteData.assets.aboutCoachPhotoDataUrl && (
-                            <button
-                              type="button"
-                              onClick={handleRemoveAboutCoachPhoto}
-                              className="mca-btn-danger ml-2 cursor-pointer rounded-md px-2 py-0.5 text-[0.72rem] font-bold"
-                            >
-                              Remove
-                            </button>
-                          )}
+                          {siteData.assets.aboutCoachPhotoDataUrl &&
+                            siteData.assets.aboutCoachPhotoDataUrl !==
+                              DEFAULT_ABOUT_COACH_PHOTO_PATH && (
+                              <button
+                                type="button"
+                                onClick={handleRemoveAboutCoachPhoto}
+                                className="mca-btn-danger ml-2 cursor-pointer rounded-md px-2 py-0.5 text-[0.72rem] font-bold"
+                              >
+                                Reset to Default
+                              </button>
+                            )}
                         </div>
                       </div>
                     </div>
@@ -3298,11 +3423,13 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   <div className="flex flex-wrap gap-3">
                     <button
                       type="button"
+                      disabled={isExportingHtml}
                       onClick={handleDownloadStandaloneHtml}
-                      className="mca-btn-primary cursor-pointer rounded-[10px] px-4 py-2.5 text-[0.88rem] font-bold"
+                      className="mca-btn-primary cursor-pointer rounded-[10px] px-4 py-2.5 text-[0.88rem] font-bold disabled:cursor-wait disabled:opacity-75"
                     >
-                      Download Standalone index.html (With Logo &amp; Photo
-                      Inside)
+                      {isExportingHtml
+                        ? exportProgress || 'Embedding all photos...'
+                        : 'Download Standalone index.html (With Logo, Coach & Gallery Photos)'}
                     </button>
                     <button
                       type="button"
@@ -4982,7 +5109,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         </h3>
                         <p className="mb-0 mt-0.5 text-[0.8rem] text-[var(--text-muted)]">
                           Verify returning tutees so their -₱500 Face-to-Face
-                          perk automatically applies whenever they sign in.
+                          perk automatically applies whenever they sign in, or
+                          delete created accounts when needed.
                         </p>
                       </div>
                       {enrollees.length > 0 && (
@@ -4996,12 +5124,18 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       )}
                     </div>
 
+                    {feedback.enrollees && (
+                      <div className="mb-3 rounded-lg border border-[rgba(52,211,153,0.35)] bg-[rgba(52,211,153,0.1)] px-3.5 py-2 text-[0.82rem] font-semibold text-[var(--green)]">
+                        {feedback.enrollees}
+                      </div>
+                    )}
+
                     {enrollees.length === 0 ? (
                       <p className="m-0 rounded-lg border border-dashed border-[var(--border)] bg-[var(--surface)] px-4 py-5 text-center text-[0.84rem] text-[var(--text-muted)]">
                         No student accounts registered yet. When past students
                         create an account in <strong>My Account</strong>, you
-                        can verify them here—or send them a unique 1-time code
-                        above right away.
+                        can verify or manage them here—or send them a unique
+                        1-time code above right away.
                       </p>
                     ) : (
                       <div className="space-y-2.5">
@@ -5036,20 +5170,61 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                   Joined {acc.createdAt}
                                 </span>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => onToggleReturningTutee?.(acc.id)}
-                                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-[0.78rem] font-bold transition ${
-                                  acc.isReturningTutee
-                                    ? 'border border-[rgba(52,211,153,0.45)] bg-[rgba(52,211,153,0.14)] text-[var(--green)] hover:brightness-110'
-                                    : 'mca-btn-secondary'
-                                }`}
-                              >
-                                <UserCheck className="h-3.5 w-3.5" />
-                                {acc.isReturningTutee
-                                  ? 'Verified Returning ✓'
-                                  : 'Mark as Returning Tutee'}
-                              </button>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => onToggleReturningTutee?.(acc.id)}
+                                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-[0.78rem] font-bold transition ${
+                                    acc.isReturningTutee
+                                      ? 'border border-[rgba(52,211,153,0.45)] bg-[rgba(52,211,153,0.14)] text-[var(--green)] hover:brightness-110'
+                                      : 'mca-btn-secondary'
+                                  }`}
+                                >
+                                  <UserCheck className="h-3.5 w-3.5" />
+                                  {acc.isReturningTutee
+                                    ? 'Verified Returning ✓'
+                                    : 'Mark as Returning Tutee'}
+                                </button>
+                                {confirmDeleteStudentId === acc.id ? (
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        onDeleteEnrollee?.(acc.id);
+                                        setConfirmDeleteStudentId(null);
+                                        setTabFeedback(
+                                          'enrollees',
+                                          `Deleted student account for ${acc.fullName}.`
+                                        );
+                                      }}
+                                      className="mca-btn-danger cursor-pointer rounded-lg px-3 py-1.5 text-[0.78rem] font-bold"
+                                    >
+                                      Confirm Delete
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setConfirmDeleteStudentId(null)
+                                      }
+                                      className="cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--bg-alt)] px-2.5 py-1.5 text-[0.76rem] font-bold text-[var(--text-muted)] hover:text-[var(--text)]"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setConfirmDeleteStudentId(acc.id)
+                                    }
+                                    aria-label={`Delete account for ${acc.fullName}`}
+                                    className="mca-btn-danger inline-flex cursor-pointer items-center gap-1 rounded-lg px-2.5 py-1.5 text-[0.78rem] font-bold"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                    Delete Account
+                                  </button>
+                                )}
+                              </div>
                             </div>
                           ))}
                       </div>
@@ -5835,21 +6010,31 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                   </h2>
                   <div className="mb-4 rounded-xl border border-[var(--border)] bg-[var(--bg-alt)] p-4">
                     <h4 className="mb-2 text-base font-extrabold text-[var(--gold-light)]">
-                      1-Click Standalone Website Export (Images + All Edits
+                      1-Click Standalone Website Export (All Photos + Edits
                       Baked In)
                     </h4>
                     <p className="mb-3.5 text-[0.86rem] text-[var(--text-muted)]">
                       Downloads a fresh <code>index.html</code> containing your
-                      uploaded Logo, Coach Photo, Elite/Advanced schedules, and
+                      uploaded Logo, Coach Photos, all{' '}
+                      <strong>{siteData.gallery.length} Gallery photos</strong>,
+                      Merchandise images, GCash QR, schedules, vouchers, and
                       every CMS change—ready to upload directly to any web host.
                     </p>
                     <button
                       type="button"
+                      disabled={isExportingHtml}
                       onClick={handleDownloadStandaloneHtml}
-                      className="mca-btn-primary cursor-pointer rounded-[10px] px-4 py-2.5 text-[0.88rem] font-bold"
+                      className="mca-btn-primary cursor-pointer rounded-[10px] px-4 py-2.5 text-[0.88rem] font-bold disabled:cursor-wait disabled:opacity-75"
                     >
-                      Download Standalone index.html
+                      {isExportingHtml
+                        ? exportProgress || 'Embedding all photos...'
+                        : 'Download Standalone index.html'}
                     </button>
+                    {feedback.backup && (
+                      <p className="mt-3 mb-0 text-[0.85rem] font-semibold text-[var(--green)]">
+                        {feedback.backup}
+                      </p>
+                    )}
                   </div>
 
                   <div className="mb-4 rounded-xl border border-[var(--border)] bg-[var(--bg-alt)] p-4">

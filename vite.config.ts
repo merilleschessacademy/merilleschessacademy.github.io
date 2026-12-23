@@ -79,7 +79,9 @@ export default defineConfig(() => {
             }
 
             if (!html.includes('id="mca-embedded-state"')) {
-              html = html.replace('</head>', '<script id="mca-embedded-state" type="application/json">{}</script>\n<script id="mca-embedded-data" type="application/json">{}</script>\n</head>');
+              html = html.replace('</head>', '<script id="mca-embedded-state" type="application/json">{}</script>\n<script id="mca-embedded-assets" type="application/json">{}</script>\n<script id="mca-embedded-data" type="application/json">{}</script>\n</head>');
+            } else if (!html.includes('id="mca-embedded-assets"')) {
+              html = html.replace('</head>', '<script id="mca-embedded-assets" type="application/json">{}</script>\n</head>');
             }
 
             const targets = [

@@ -16,20 +16,24 @@ import {
   AUTH_KEY,
   BOOKINGS_KEY,
   DATA_KEY,
+  DEFAULT_ABOUT_COACH_PHOTO_PATH,
   DEFAULT_ADMIN_AUTH,
+  DEFAULT_HOME_PHOTO_PATH,
   DEFAULT_LOGO_PATH,
   DEFAULT_VOUCHERS,
   ENROLLEES_KEY,
   ENROLLEE_SESSION_KEY,
-  FALLBACK_COACH_SVG,
   INQUIRIES_KEY,
   ROUTES,
   SESSION_KEY,
   THEME_KEY,
   TRANSACTIONS_KEY,
   VOUCHERS_KEY,
+  dehydrateSiteDataForStorage,
   getEmbeddedStateBundle,
+  hydrateSiteDataAssets,
   loadInitialSiteData,
+  resolveEmbeddedAssetUrl,
 } from './data/defaultSiteData';
 import { Header } from './components/Header';
 import { Footer } from './components/Footer';
@@ -59,7 +63,16 @@ function hydrateEmbeddedStateIfPresent(): void {
 
     if (!hasData || (embeddedStamp && embeddedStamp !== lastHydrated)) {
       if (bundle.siteData) {
-        localStorage.setItem(DATA_KEY, JSON.stringify(bundle.siteData));
+        try {
+          localStorage.setItem(
+            DATA_KEY,
+            JSON.stringify(dehydrateSiteDataForStorage(bundle.siteData))
+          );
+        } catch {
+          // If embedded state exceeds localStorage quota, remove stale DATA_KEY
+          // so loadInitialSiteData reads directly from the embedded bundle.
+          localStorage.removeItem(DATA_KEY);
+        }
       }
       if (bundle.bookedMap) {
         localStorage.setItem(BOOKINGS_KEY, JSON.stringify(bundle.bookedMap));
@@ -228,9 +241,12 @@ export default function App() {
   }, []);
 
   const handleUpdateSiteData = useCallback((next: SiteData) => {
-    setSiteData(next);
+    setSiteData(hydrateSiteDataAssets(next));
     try {
-      localStorage.setItem(DATA_KEY, JSON.stringify(next));
+      localStorage.setItem(
+        DATA_KEY,
+        JSON.stringify(dehydrateSiteDataForStorage(next))
+      );
     } catch {
       // Storage limit reached — user can export standalone HTML
     }
@@ -581,18 +597,42 @@ export default function App() {
     });
   }, []);
 
+  const handleDeleteEnrollee = useCallback((studentId: string) => {
+    setEnrollees((prev) => {
+      const nextList = prev.filter((acc) => acc.id !== studentId);
+      try {
+        localStorage.setItem(ENROLLEES_KEY, JSON.stringify(nextList));
+      } catch {
+        // Ignore storage errors
+      }
+      return nextList;
+    });
+    setCurrentStudentId((prevId) => (prevId === studentId ? null : prevId));
+    try {
+      if (sessionStorage.getItem(ENROLLEE_SESSION_KEY) === studentId) {
+        sessionStorage.removeItem(ENROLLEE_SESSION_KEY);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
   const currentStudent =
     enrollees.find((acc) => acc.id === currentStudentId) || null;
 
-  const logoSrc = siteData.assets.logoDataUrl || DEFAULT_LOGO_PATH;
-  const homePhotoSrc =
+  const logoSrc = resolveEmbeddedAssetUrl(
+    siteData.assets.logoDataUrl || DEFAULT_LOGO_PATH
+  );
+  const homePhotoSrc = resolveEmbeddedAssetUrl(
     siteData.assets.homePhotoDataUrl ||
-    siteData.assets.coachDataUrl ||
-    FALLBACK_COACH_SVG;
-  const aboutCoachPhotoSrc =
+      siteData.assets.coachDataUrl ||
+      DEFAULT_HOME_PHOTO_PATH
+  );
+  const aboutCoachPhotoSrc = resolveEmbeddedAssetUrl(
     siteData.assets.aboutCoachPhotoDataUrl ||
-    siteData.assets.coachDataUrl ||
-    FALLBACK_COACH_SVG;
+      siteData.assets.coachDataUrl ||
+      DEFAULT_ABOUT_COACH_PHOTO_PATH
+  );
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -723,6 +763,7 @@ export default function App() {
             onToggleVoucherActive={handleToggleVoucherActive}
             onDeleteVoucher={handleDeleteVoucher}
             onToggleReturningTutee={handleToggleReturningTutee}
+            onDeleteEnrollee={handleDeleteEnrollee}
             onNavigate={handleNavigate}
           />
         )}
