@@ -1,0 +1,738 @@
+import { useCallback, useEffect, useState } from 'react';
+import type {
+  AdminAuth,
+  BookedMap,
+  EnrolleeAccount,
+  InquiryStatus,
+  RouteId,
+  SiteData,
+  StudentInquiry,
+  StudentTransaction,
+  ThemeMode,
+  TransactionStatus,
+  VoucherCode,
+} from './types';
+import {
+  AUTH_KEY,
+  BOOKINGS_KEY,
+  DATA_KEY,
+  DEFAULT_ADMIN_AUTH,
+  DEFAULT_LOGO_PATH,
+  DEFAULT_VOUCHERS,
+  ENROLLEES_KEY,
+  ENROLLEE_SESSION_KEY,
+  FALLBACK_COACH_SVG,
+  INQUIRIES_KEY,
+  ROUTES,
+  SESSION_KEY,
+  THEME_KEY,
+  TRANSACTIONS_KEY,
+  VOUCHERS_KEY,
+  getEmbeddedStateBundle,
+  loadInitialSiteData,
+} from './data/defaultSiteData';
+import { Header } from './components/Header';
+import { Footer } from './components/Footer';
+import { HomePage } from './components/HomePage';
+import { ProgramsPage } from './components/ProgramsPage';
+import { ElitePage } from './components/ElitePage';
+import { BookOnlinePage } from './components/BookOnlinePage';
+import { AboutPage } from './components/AboutPage';
+import { GalleryPage } from './components/GalleryPage';
+import { MerchPage } from './components/MerchPage';
+import { ContactPage } from './components/ContactPage';
+import { StudentPortalPage } from './components/StudentPortalPage';
+import { AdminPage } from './components/AdminPage';
+
+function getRouteFromHash(): RouteId {
+  const raw = window.location.hash.replace(/^#\/?/, '').trim().toLowerCase();
+  return (ROUTES as string[]).includes(raw) ? (raw as RouteId) : 'home';
+}
+
+function hydrateEmbeddedStateIfPresent(): void {
+  try {
+    const bundle = getEmbeddedStateBundle();
+    if (!bundle) return;
+    const embeddedStamp = bundle.exportedAt || '';
+    const lastHydrated = localStorage.getItem('mca_embedded_hydrated_at') || '';
+    const hasData = Boolean(localStorage.getItem(DATA_KEY));
+
+    if (!hasData || (embeddedStamp && embeddedStamp !== lastHydrated)) {
+      if (bundle.siteData) {
+        localStorage.setItem(DATA_KEY, JSON.stringify(bundle.siteData));
+      }
+      if (bundle.bookedMap) {
+        localStorage.setItem(BOOKINGS_KEY, JSON.stringify(bundle.bookedMap));
+      }
+      if (bundle.adminAuth) {
+        localStorage.setItem(AUTH_KEY, JSON.stringify(bundle.adminAuth));
+      }
+      if (bundle.enrollees) {
+        localStorage.setItem(ENROLLEES_KEY, JSON.stringify(bundle.enrollees));
+      }
+      if (bundle.transactions) {
+        localStorage.setItem(TRANSACTIONS_KEY, JSON.stringify(bundle.transactions));
+      }
+      if (bundle.inquiries) {
+        localStorage.setItem(INQUIRIES_KEY, JSON.stringify(bundle.inquiries));
+      }
+      if (bundle.vouchers) {
+        localStorage.setItem(VOUCHERS_KEY, JSON.stringify(bundle.vouchers));
+      }
+      if (bundle.theme) {
+        localStorage.setItem(THEME_KEY, bundle.theme);
+      }
+      if (embeddedStamp) {
+        localStorage.setItem('mca_embedded_hydrated_at', embeddedStamp);
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export default function App() {
+  hydrateEmbeddedStateIfPresent();
+  const [siteData, setSiteData] = useState<SiteData>(() =>
+    loadInitialSiteData()
+  );
+  const [bookedMap, setBookedMap] = useState<BookedMap>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(BOOKINGS_KEY) || '{}') as BookedMap;
+    } catch {
+      return {};
+    }
+  });
+  const [adminAuth, setAdminAuth] = useState<AdminAuth>(() => {
+    try {
+      const saved = localStorage.getItem(AUTH_KEY);
+      if (saved) return JSON.parse(saved) as AdminAuth;
+    } catch {
+      // Fallback to defaults
+    }
+    return DEFAULT_ADMIN_AUTH;
+  });
+  const [isAdmin, setIsAdmin] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem(SESSION_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [enrollees, setEnrollees] = useState<EnrolleeAccount[]>(() => {
+    try {
+      const saved = localStorage.getItem(ENROLLEES_KEY);
+      if (saved) return JSON.parse(saved) as EnrolleeAccount[];
+    } catch {
+      // Fallback to empty
+    }
+    return [];
+  });
+  const [currentStudentId, setCurrentStudentId] = useState<string | null>(
+    () => {
+      try {
+        return sessionStorage.getItem(ENROLLEE_SESSION_KEY);
+      } catch {
+        return null;
+      }
+    }
+  );
+  const [transactions, setTransactions] = useState<StudentTransaction[]>(() => {
+    try {
+      const saved = localStorage.getItem(TRANSACTIONS_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as StudentTransaction[];
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // Fallback to empty
+    }
+    return [];
+  });
+  const [inquiries, setInquiries] = useState<StudentInquiry[]>(() => {
+    try {
+      const saved = localStorage.getItem(INQUIRIES_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved) as StudentInquiry[];
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // Fallback to empty
+    }
+    return [];
+  });
+  const [vouchers, setVouchers] = useState<VoucherCode[]>(() => {
+    try {
+      const saved = localStorage.getItem(VOUCHERS_KEY);
+      if (saved !== null) {
+        const parsed = JSON.parse(saved) as VoucherCode[];
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // Fallback to defaults
+    }
+    return DEFAULT_VOUCHERS;
+  });
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    try {
+      const saved = localStorage.getItem(THEME_KEY);
+      if (saved === 'light' || saved === 'royal') return saved;
+    } catch {
+      // Fallback to royal
+    }
+    return 'royal';
+  });
+  const [currentRoute, setCurrentRoute] = useState<RouteId>(() =>
+    getRouteFromHash()
+  );
+  const [enrollPreset, setEnrollPreset] = useState<{
+    tab: 'online' | 'f2f';
+    track?: 'beginner' | 'advanced' | 'elite';
+    nonce: number;
+  } | null>(null);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      setCurrentRoute(getRouteFromHash());
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  const handleNavigate = useCallback((route: RouteId) => {
+    setCurrentRoute(route);
+    window.location.hash = `#/${route}`;
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
+  const handleEnrollSelect = useCallback(
+    (tab: 'online' | 'f2f', track?: 'beginner' | 'advanced' | 'elite') => {
+      setEnrollPreset({ tab, track, nonce: Date.now() });
+      handleNavigate('book-online');
+    },
+    [handleNavigate]
+  );
+
+  const handleToggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'royal' ? 'light' : 'royal'));
+  }, []);
+
+  const handleUpdateSiteData = useCallback((next: SiteData) => {
+    setSiteData(next);
+    try {
+      localStorage.setItem(DATA_KEY, JSON.stringify(next));
+    } catch {
+      // Storage limit reached — user can export standalone HTML
+    }
+  }, []);
+
+  const handleBookSlot = useCallback((dateStr: string, slotId: string) => {
+    setBookedMap((prev) => {
+      const current = prev[dateStr] || [];
+      if (current.includes(slotId)) return prev;
+      const next: BookedMap = { ...prev, [dateStr]: [...current, slotId] };
+      try {
+        localStorage.setItem(BOOKINGS_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  const handleBookMultipleSlots = useCallback(
+    (bookings: { dateStr: string; slotId: string }[]) => {
+      setBookedMap((prev) => {
+        let changed = false;
+        const next: BookedMap = { ...prev };
+        for (const b of bookings) {
+          const current = next[b.dateStr] || [];
+          if (!current.includes(b.slotId)) {
+            next[b.dateStr] = [...current, b.slotId];
+            changed = true;
+          }
+        }
+        if (!changed) return prev;
+        try {
+          localStorage.setItem(BOOKINGS_KEY, JSON.stringify(next));
+        } catch {
+          // Ignore storage errors
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleClearBookings = useCallback(() => {
+    setBookedMap({});
+    try {
+      localStorage.removeItem(BOOKINGS_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const handleLogin = useCallback(
+    (email: string, pass: string) => {
+      if (
+        email.toLowerCase() === adminAuth.email.toLowerCase() &&
+        pass === adminAuth.pass
+      ) {
+        setIsAdmin(true);
+        try {
+          sessionStorage.setItem(SESSION_KEY, 'true');
+        } catch {
+          // Ignore storage errors
+        }
+        return true;
+      }
+      return false;
+    },
+    [adminAuth]
+  );
+
+  const handleLogout = useCallback(() => {
+    setIsAdmin(false);
+    try {
+      sessionStorage.removeItem(SESSION_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const handleUpdateAuth = useCallback((next: AdminAuth) => {
+    setAdminAuth(next);
+    try {
+      localStorage.setItem(AUTH_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const handleStudentLogin = useCallback(
+    (email: string, pass: string): { ok: boolean; error?: string } => {
+      const found = enrollees.find(
+        (acc) => acc.email.toLowerCase() === email.toLowerCase()
+      );
+      if (!found || found.pass !== pass) {
+        return { ok: false, error: 'Invalid email or password.' };
+      }
+      setCurrentStudentId(found.id);
+      try {
+        sessionStorage.setItem(ENROLLEE_SESSION_KEY, found.id);
+      } catch {
+        // Ignore storage errors
+      }
+      return { ok: true };
+    },
+    [enrollees]
+  );
+
+  const handleStudentRegister = useCallback(
+    (payload: {
+      fullName: string;
+      email: string;
+      pass: string;
+      mobile: string;
+      whatsapp: string;
+    }): { ok: boolean; error?: string } => {
+      const exists = enrollees.some(
+        (acc) => acc.email.toLowerCase() === payload.email.toLowerCase()
+      );
+      if (exists) {
+        return {
+          ok: false,
+          error: 'An account with this email already exists.',
+        };
+      }
+      const nextAccount: EnrolleeAccount = {
+        id: `stu-${Date.now()}`,
+        fullName: payload.fullName,
+        email: payload.email,
+        pass: payload.pass,
+        mobile: payload.mobile,
+        whatsapp: payload.whatsapp,
+        createdAt: new Date().toLocaleDateString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        }),
+      };
+      const nextList = [...enrollees, nextAccount];
+      setEnrollees(nextList);
+      setCurrentStudentId(nextAccount.id);
+      try {
+        localStorage.setItem(ENROLLEES_KEY, JSON.stringify(nextList));
+        sessionStorage.setItem(ENROLLEE_SESSION_KEY, nextAccount.id);
+      } catch {
+        // Ignore storage errors
+      }
+      return { ok: true };
+    },
+    [enrollees]
+  );
+
+  const handleStudentLogout = useCallback(() => {
+    setCurrentStudentId(null);
+    try {
+      sessionStorage.removeItem(ENROLLEE_SESSION_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const handleAddTransaction = useCallback(
+    (payload: Omit<StudentTransaction, 'id' | 'status' | 'createdAt'>) => {
+      const nextTx: StudentTransaction = {
+        ...payload,
+        id: `tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        status: payload.type === 'merch' ? 'Order Placed' : 'Pending',
+        createdAt: new Date().toISOString(),
+      };
+      setTransactions((prev) => {
+        const nextList = [nextTx, ...prev];
+        try {
+          localStorage.setItem(TRANSACTIONS_KEY, JSON.stringify(nextList));
+        } catch {
+          // Ignore storage errors
+        }
+        return nextList;
+      });
+    },
+    []
+  );
+
+  const handleUpdateTransactionStatus = useCallback(
+    (id: string, status: TransactionStatus) => {
+      setTransactions((prev) => {
+        const nextList = prev.map((tx) =>
+          tx.id === id ? { ...tx, status } : tx
+        );
+        try {
+          localStorage.setItem(TRANSACTIONS_KEY, JSON.stringify(nextList));
+        } catch {
+          // Ignore storage errors
+        }
+        return nextList;
+      });
+    },
+    []
+  );
+
+  const handleDeleteTransaction = useCallback((id: string) => {
+    setTransactions((prev) => {
+      const nextList = prev.filter((tx) => tx.id !== id);
+      try {
+        localStorage.setItem(TRANSACTIONS_KEY, JSON.stringify(nextList));
+      } catch {
+        // Ignore storage errors
+      }
+      return nextList;
+    });
+  }, []);
+
+  const handleAddInquiry = useCallback(
+    (payload: Omit<StudentInquiry, 'id' | 'status' | 'createdAt'>) => {
+      const nextInq: StudentInquiry = {
+        ...payload,
+        id: `inq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        status: 'Pending',
+        createdAt: new Date().toISOString(),
+      };
+      setInquiries((prev) => {
+        const nextList = [nextInq, ...prev];
+        try {
+          localStorage.setItem(INQUIRIES_KEY, JSON.stringify(nextList));
+        } catch {
+          // Ignore storage errors
+        }
+        return nextList;
+      });
+    },
+    []
+  );
+
+  const handleReplyInquiry = useCallback((id: string, replyText: string) => {
+    setInquiries((prev) => {
+      const nextList = prev.map((inq) =>
+        inq.id === id
+          ? {
+              ...inq,
+              adminReply: replyText.trim(),
+              repliedAt: new Date().toISOString(),
+              status: 'Replied' as InquiryStatus,
+            }
+          : inq
+      );
+      try {
+        localStorage.setItem(INQUIRIES_KEY, JSON.stringify(nextList));
+      } catch {
+        // Ignore storage errors
+      }
+      return nextList;
+    });
+  }, []);
+
+  const handleUpdateInquiryStatus = useCallback(
+    (id: string, status: InquiryStatus) => {
+      setInquiries((prev) => {
+        const nextList = prev.map((inq) =>
+          inq.id === id ? { ...inq, status } : inq
+        );
+        try {
+          localStorage.setItem(INQUIRIES_KEY, JSON.stringify(nextList));
+        } catch {
+          // Ignore storage errors
+        }
+        return nextList;
+      });
+    },
+    []
+  );
+
+  const handleDeleteInquiry = useCallback((id: string) => {
+    setInquiries((prev) => {
+      const nextList = prev.filter((inq) => inq.id !== id);
+      try {
+        localStorage.setItem(INQUIRIES_KEY, JSON.stringify(nextList));
+      } catch {
+        // Ignore storage errors
+      }
+      return nextList;
+    });
+  }, []);
+
+  const handleAddVoucher = useCallback((voucher: VoucherCode) => {
+    setVouchers((prev) => {
+      const nextList = [voucher, ...prev];
+      try {
+        localStorage.setItem(VOUCHERS_KEY, JSON.stringify(nextList));
+      } catch {
+        // Ignore storage errors
+      }
+      return nextList;
+    });
+  }, []);
+
+  const handleToggleVoucherActive = useCallback((id: string) => {
+    setVouchers((prev) => {
+      const nextList = prev.map((v) =>
+        v.id === id ? { ...v, active: !v.active } : v
+      );
+      try {
+        localStorage.setItem(VOUCHERS_KEY, JSON.stringify(nextList));
+      } catch {
+        // Ignore storage errors
+      }
+      return nextList;
+    });
+  }, []);
+
+  const handleDeleteVoucher = useCallback((id: string) => {
+    setVouchers((prev) => {
+      const nextList = prev.filter((v) => v.id !== id);
+      try {
+        localStorage.setItem(VOUCHERS_KEY, JSON.stringify(nextList));
+      } catch {
+        // Ignore storage errors
+      }
+      return nextList;
+    });
+  }, []);
+
+  const handleRedeemVoucher = useCallback((id: string) => {
+    setVouchers((prev) => {
+      const nextList = prev.map((v) =>
+        v.id === id ? { ...v, usedCount: v.usedCount + 1 } : v
+      );
+      try {
+        localStorage.setItem(VOUCHERS_KEY, JSON.stringify(nextList));
+      } catch {
+        // Ignore storage errors
+      }
+      return nextList;
+    });
+  }, []);
+
+  const handleToggleReturningTutee = useCallback((studentId: string) => {
+    setEnrollees((prev) => {
+      const nextList = prev.map((acc) =>
+        acc.id === studentId
+          ? { ...acc, isReturningTutee: !acc.isReturningTutee }
+          : acc
+      );
+      try {
+        localStorage.setItem(ENROLLEES_KEY, JSON.stringify(nextList));
+      } catch {
+        // Ignore storage errors
+      }
+      return nextList;
+    });
+  }, []);
+
+  const currentStudent =
+    enrollees.find((acc) => acc.id === currentStudentId) || null;
+
+  const logoSrc = siteData.assets.logoDataUrl || DEFAULT_LOGO_PATH;
+  const homePhotoSrc =
+    siteData.assets.homePhotoDataUrl ||
+    siteData.assets.coachDataUrl ||
+    FALLBACK_COACH_SVG;
+  const aboutCoachPhotoSrc =
+    siteData.assets.aboutCoachPhotoDataUrl ||
+    siteData.assets.coachDataUrl ||
+    FALLBACK_COACH_SVG;
+
+  return (
+    <div className="flex min-h-screen flex-col">
+      <Header
+        currentRoute={currentRoute}
+        onNavigate={handleNavigate}
+        logoSrc={logoSrc}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+        isAdmin={isAdmin}
+        onLogout={handleLogout}
+        currentStudentName={currentStudent?.fullName || null}
+      />
+
+      <main className="flex-1">
+        {currentRoute === 'home' && (
+          <HomePage
+            hero={siteData.hero}
+            testimonials={siteData.testimonials}
+            coachSrc={homePhotoSrc}
+            photoPos={siteData.assets.homePhotoPos || 'top'}
+            onNavigate={handleNavigate}
+          />
+        )}
+        {currentRoute === 'programs' && (
+          <ProgramsPage
+            classes={siteData.classes}
+            onlineSlots={siteData.onlineSlots}
+            enrollmentAvailability={siteData.enrollmentAvailability}
+            onNavigate={handleNavigate}
+            onEnrollSelect={handleEnrollSelect}
+          />
+        )}
+        {currentRoute === 'elite' && (
+          <ElitePage
+            title={siteData.eliteSectionTitle}
+            subtitle={siteData.eliteSectionSubtitle}
+            classes={siteData.classes}
+            onlineSlots={siteData.onlineSlots}
+            contact={siteData.contact}
+            onNavigate={handleNavigate}
+          />
+        )}
+        {currentRoute === 'book-online' && (
+          <BookOnlinePage
+            classes={siteData.classes}
+            onlineSlots={siteData.onlineSlots}
+            bookedMap={bookedMap}
+            contact={siteData.contact}
+            f2fSchedule={siteData.f2fSchedule}
+            enrollmentAvailability={siteData.enrollmentAvailability}
+            paymentSettings={siteData.paymentSettings}
+            currentStudent={currentStudent}
+            vouchers={vouchers}
+            initialSelection={enrollPreset}
+            onAddTransaction={handleAddTransaction}
+            onBookSlot={handleBookSlot}
+            onBookMultipleSlots={handleBookMultipleSlots}
+            onRedeemVoucher={handleRedeemVoucher}
+            onNavigate={handleNavigate}
+          />
+        )}
+        {currentRoute === 'about' && (
+          <AboutPage
+            hero={siteData.hero}
+            coachSrc={aboutCoachPhotoSrc}
+            photoPos={siteData.assets.aboutCoachPhotoPos || 'top'}
+            onNavigate={handleNavigate}
+          />
+        )}
+        {currentRoute === 'gallery' && <GalleryPage items={siteData.gallery} />}
+        {currentRoute === 'merch' && (
+          <MerchPage
+            items={siteData.merch}
+            contact={siteData.contact}
+            paymentSettings={siteData.paymentSettings}
+            currentStudent={currentStudent}
+            vouchers={vouchers}
+            onAddTransaction={handleAddTransaction}
+            onRedeemVoucher={handleRedeemVoucher}
+          />
+        )}
+        {currentRoute === 'contact' && (
+          <ContactPage
+            contact={siteData.contact}
+            currentStudent={currentStudent}
+            onAddInquiry={handleAddInquiry}
+            onNavigate={handleNavigate}
+          />
+        )}
+        {currentRoute === 'student' && (
+          <StudentPortalPage
+            currentStudent={currentStudent}
+            classes={siteData.classes}
+            bookedMap={bookedMap}
+            transactions={transactions}
+            inquiries={inquiries}
+            onLogin={handleStudentLogin}
+            onRegister={handleStudentRegister}
+            onLogout={handleStudentLogout}
+            onNavigate={handleNavigate}
+          />
+        )}
+        {currentRoute === 'admin' && (
+          <AdminPage
+            siteData={siteData}
+            bookedMap={bookedMap}
+            transactions={transactions}
+            inquiries={inquiries}
+            enrollees={enrollees}
+            vouchers={vouchers}
+            adminAuth={adminAuth}
+            isAdmin={isAdmin}
+            logoSrc={logoSrc}
+            homePhotoSrc={homePhotoSrc}
+            aboutCoachPhotoSrc={aboutCoachPhotoSrc}
+            onLogin={handleLogin}
+            onLogout={handleLogout}
+            onUpdateSiteData={handleUpdateSiteData}
+            onUpdateAuth={handleUpdateAuth}
+            onClearBookings={handleClearBookings}
+            onUpdateTransactionStatus={handleUpdateTransactionStatus}
+            onDeleteTransaction={handleDeleteTransaction}
+            onReplyInquiry={handleReplyInquiry}
+            onUpdateInquiryStatus={handleUpdateInquiryStatus}
+            onDeleteInquiry={handleDeleteInquiry}
+            onAddVoucher={handleAddVoucher}
+            onToggleVoucherActive={handleToggleVoucherActive}
+            onDeleteVoucher={handleDeleteVoucher}
+            onToggleReturningTutee={handleToggleReturningTutee}
+            onNavigate={handleNavigate}
+          />
+        )}
+      </main>
+
+      <Footer
+        contact={siteData.contact}
+        logoSrc={logoSrc}
+        onNavigate={handleNavigate}
+      />
+    </div>
+  );
+}
