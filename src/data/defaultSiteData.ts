@@ -35,9 +35,9 @@ export const THEME_KEY = 'mca-royal-theme';
 export const DEFAULT_LOGO_PATH = './assets/mca-logo.png';
 export const DEFAULT_GCASH_QR_PATH = './assets/aistudio/gcash_qr.png';
 export const DEFAULT_HOME_PHOTO_PATH =
-  './assets/defaults/coach_nezil_portrait.jpg';
-export const DEFAULT_ABOUT_COACH_PHOTO_PATH =
   './assets/gallery/tournaments/tournaments-1.jpg';
+export const DEFAULT_ABOUT_COACH_PHOTO_PATH =
+  './assets/defaults/coach_nezil_portrait.jpg';
 
 export const GALLERY_CATEGORY_DEFAULT_PHOTOS: Record<
   GalleryItem['cat'],

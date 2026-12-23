@@ -58,7 +58,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({
             <AutoFitPhoto
               src={coachSrc}
               fallbackSrc={FALLBACK_COACH_SVG}
-              alt="AGM Nezil Merilles competing over the chessboard"
+              alt="Arena Grandmaster Nezil Arj M. Merilles"
               position={photoPos}
               className="rounded-xl border border-[var(--border-gold)] bg-[var(--bg-alt)]"
             />
