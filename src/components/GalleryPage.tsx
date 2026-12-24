@@ -25,9 +25,216 @@ const CAT_LABELS: Record<GalleryItem['cat'], string> = {
   officiating: GALLERY_CATEGORY_DETAILS.officiating.label,
 };
 
+interface SwipeStageProps {
+  enabled: boolean;
+  onSwipeNext: () => void;
+  onSwipePrev: () => void;
+  onDragStateChange?: (dragging: boolean) => void;
+  className?: string;
+  children: React.ReactNode;
+}
+
+const SwipeStage: React.FC<SwipeStageProps> = ({
+  enabled,
+  onSwipeNext,
+  onSwipePrev,
+  onDragStateChange,
+  className = '',
+  children,
+}) => {
+  const startXRef = useRef<number | null>(null);
+  const startYRef = useRef<number | null>(null);
+  const pointerIdRef = useRef<number | null>(null);
+  const axisLockRef = useRef<'x' | 'y' | null>(null);
+  const [dragX, setDragX] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const resetDrag = () => {
+    startXRef.current = null;
+    startYRef.current = null;
+    pointerIdRef.current = null;
+    axisLockRef.current = null;
+    setDragX(0);
+    setIsDragging(false);
+    onDragStateChange?.(false);
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!enabled) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    startXRef.current = e.clientX;
+    startYRef.current = e.clientY;
+    pointerIdRef.current = e.pointerId;
+    axisLockRef.current = null;
+    setIsDragging(true);
+    onDragStateChange?.(true);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore pointer capture errors
+    }
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (
+      !enabled ||
+      pointerIdRef.current !== e.pointerId ||
+      startXRef.current === null ||
+      startYRef.current === null
+    ) {
+      return;
+    }
+    const dx = e.clientX - startXRef.current;
+    const dy = e.clientY - startYRef.current;
+
+    if (!axisLockRef.current && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) {
+      axisLockRef.current = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
+    }
+
+    if (axisLockRef.current === 'x') {
+      setDragX(Math.max(-140, Math.min(140, dx)));
+    }
+  };
+
+  const finishSwipe = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (pointerIdRef.current !== e.pointerId) return;
+    const dx =
+      startXRef.current !== null ? e.clientX - startXRef.current : 0;
+    const wasHorizontal = axisLockRef.current === 'x';
+    const threshold = 42;
+
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore pointer release errors
+    }
+
+    resetDrag();
+
+    if (wasHorizontal && Math.abs(dx) >= threshold) {
+      if (dx < 0) {
+        onSwipeNext();
+      } else {
+        onSwipePrev();
+      }
+    }
+  };
+
+  return (
+    <div
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={finishSwipe}
+      onPointerCancel={resetDrag}
+      onClick={(e) => e.stopPropagation()}
+      className={`touch-pan-y select-none ${
+        enabled ? (isDragging ? 'cursor-grabbing' : 'cursor-grab') : ''
+      } ${className}`}
+    >
+      <div
+        className={`h-full w-full ${
+          isDragging ? 'transition-none' : 'transition-transform duration-300 ease-out'
+        }`}
+        style={{
+          transform: dragX ? `translateX(${dragX}px)` : undefined,
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+};
+
+const galleryOrientationCache = new Map<string, 'portrait' | 'landscape'>();
+
+interface SmartGalleryImageProps {
+  src: string;
+  alt: string;
+  lazy?: boolean;
+}
+
+const SmartGalleryImage: React.FC<SmartGalleryImageProps> = ({
+  src,
+  alt,
+  lazy = false,
+}) => {
+  const imgRef = useRef<HTMLImageElement>(null);
+  const cached = galleryOrientationCache.get(src);
+  const [state, setState] = useState<{
+    src: string;
+    orientation: 'portrait' | 'landscape' | null;
+    loaded: boolean;
+  }>(() => ({
+    src,
+    orientation: cached || null,
+    loaded: Boolean(cached),
+  }));
+
+  const currentOrientation =
+    state.src === src ? state.orientation : cached || null;
+  const isLoaded = state.src === src ? state.loaded : Boolean(cached);
+
+  const handleResolved = (img: HTMLImageElement | null) => {
+    if (!img || !img.naturalWidth || !img.naturalHeight) return;
+    const orientation: 'portrait' | 'landscape' =
+      img.naturalHeight > img.naturalWidth ? 'portrait' : 'landscape';
+    galleryOrientationCache.set(src, orientation);
+    setState({ src, orientation, loaded: true });
+  };
+
+  useEffect(() => {
+    const img = imgRef.current;
+    if (img && img.complete && img.naturalWidth > 0) {
+      handleResolved(img);
+    } else if (cached) {
+      setState({ src, orientation: cached, loaded: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [src]);
+
+  const isPortrait = currentOrientation === 'portrait';
+
+  return (
+    <div className="relative h-full w-full overflow-hidden bg-[var(--bg-alt)]">
+      {isPortrait && (
+        <img
+          src={src}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          decoding="async"
+          className={`pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover object-center blur-xl brightness-75 transition-opacity duration-200 ${
+            isLoaded ? 'opacity-55' : 'opacity-0'
+          }`}
+        />
+      )}
+      <img
+        key={src}
+        ref={imgRef}
+        src={src}
+        alt={alt}
+        draggable={false}
+        loading={lazy ? 'lazy' : undefined}
+        decoding="async"
+        onLoad={(e) => handleResolved(e.currentTarget)}
+        className={`relative z-10 block h-full w-full transition-opacity duration-200 ${
+          isLoaded ? 'opacity-100' : 'opacity-0'
+        } ${
+          isPortrait
+            ? 'object-contain object-center drop-shadow-[0_4px_18px_rgba(0,0,0,0.45)]'
+            : 'object-cover object-[50%_22%]'
+        }`}
+      />
+    </div>
+  );
+};
+
 export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
   const [isPaused, setIsPaused] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
+  const [isHighlightDragging, setIsHighlightDragging] = useState(false);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [lightboxSource, setLightboxSource] = useState<'highlights' | 'all'>(
     'highlights'
@@ -85,11 +292,58 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
     officiating: 0,
   });
 
-  // Auto-advance top highlights when not paused, hovered, or in lightbox
+  // Preload adjacent highlight and category photos so Next/Prev never flashes or glitches
+  useEffect(() => {
+    const preload = (src?: string) => {
+      if (!src || galleryOrientationCache.has(src)) return;
+      const img = new Image();
+      img.onload = () => {
+        if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+          galleryOrientationCache.set(
+            src,
+            img.naturalHeight > img.naturalWidth ? 'portrait' : 'landscape'
+          );
+        }
+      };
+      img.src = src;
+    };
+
+    if (highlightItems.length > 1 && activeHighlightIndex >= 0) {
+      preload(
+        highlightItems[(activeHighlightIndex + 1) % highlightItems.length]
+          ?.imageDataUrl
+      );
+      preload(
+        highlightItems[
+          (activeHighlightIndex - 1 + highlightItems.length) %
+            highlightItems.length
+        ]?.imageDataUrl
+      );
+    }
+
+    const cats: GalleryItem['cat'][] = [
+      'f2f',
+      'online',
+      'achievements',
+      'tournaments',
+      'clinic',
+      'officiating',
+    ];
+    for (const cat of cats) {
+      const catList = items.filter((i) => i.cat === cat);
+      if (catList.length <= 1) continue;
+      const cur = (catIndices[cat] || 0) % catList.length;
+      preload(catList[(cur + 1) % catList.length]?.imageDataUrl);
+      preload(catList[(cur - 1 + catList.length) % catList.length]?.imageDataUrl);
+    }
+  }, [highlightItems, activeHighlightIndex, items, catIndices]);
+
+  // Auto-advance top highlights when not paused, hovered, dragging, or in lightbox
   useEffect(() => {
     if (
       isPaused ||
       isHovered ||
+      isHighlightDragging ||
       lightboxOpen ||
       highlightItems.length <= 1
     ) {
@@ -103,7 +357,13 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
       });
     }, 4500);
     return () => window.clearInterval(id);
-  }, [isPaused, isHovered, lightboxOpen, highlightItems]);
+  }, [
+    isPaused,
+    isHovered,
+    isHighlightDragging,
+    lightboxOpen,
+    highlightItems,
+  ]);
 
   // Keyboard & scroll lock for lightbox
   useEffect(() => {
@@ -186,7 +446,7 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
       </div>
 
       <div className="mca-container pb-16">
-        {/* Top Academy Highlights Carousel */}
+        {/* Top Academy Highlights Full-Bleed Swipe Carousel */}
         {activeHighlight ? (
           <div
             ref={highlightRef}
@@ -229,28 +489,21 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
               </div>
             </div>
 
-            {/* Center Stage */}
-            <div className="relative flex h-[300px] items-center justify-center overflow-hidden bg-[var(--bg-alt)] sm:h-[420px] lg:h-[490px]">
+            {/* Full-Bleed Swipe Stage (Maximized edge-to-edge) */}
+            <SwipeStage
+              enabled={highlightItems.length > 1}
+              onSwipeNext={() => handleStepHighlight(1)}
+              onSwipePrev={() => handleStepHighlight(-1)}
+              onDragStateChange={setIsHighlightDragging}
+              className="relative aspect-[16/10] w-full overflow-hidden bg-[var(--bg-alt)] sm:h-[420px] sm:aspect-auto lg:h-[520px]"
+            >
               {activeHighlight.imageDataUrl ? (
-                <>
-                  <img
-                    src={activeHighlight.imageDataUrl}
-                    alt=""
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-35 blur-2xl"
-                  />
-                  <div
-                    className="pointer-events-none absolute inset-0 bg-black/25"
-                    aria-hidden="true"
-                  />
-                  <img
-                    src={activeHighlight.imageDataUrl}
-                    alt={activeHighlight.title}
-                    className="relative z-10 h-full w-auto max-w-full object-contain px-14 py-0 sm:px-20"
-                  />
-                </>
+                <SmartGalleryImage
+                  src={activeHighlight.imageDataUrl}
+                  alt={activeHighlight.title}
+                />
               ) : (
-                <div className="mca-gallery-thumb relative z-10 flex h-full w-full flex-col items-center justify-center px-16 text-center text-[var(--gold-light)]">
+                <div className="mca-gallery-thumb relative z-10 flex h-full w-full flex-col items-center justify-center px-10 text-center text-[var(--gold-light)]">
                   <span className="text-[4.5rem] leading-none">
                     {activeHighlight.icon}
                   </span>
@@ -262,31 +515,10 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
                   </small>
                 </div>
               )}
-
-              {highlightItems.length > 1 && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => handleStepHighlight(-1)}
-                    aria-label="Previous highlight"
-                    className="absolute left-3 top-1/2 z-20 inline-flex h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-[var(--border-gold)] bg-[var(--surface)]/85 text-[var(--gold-light)] backdrop-blur-xs transition hover:scale-105 hover:brightness-110 sm:left-4"
-                  >
-                    <ChevronLeft className="h-5 w-5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleStepHighlight(1)}
-                    aria-label="Next highlight"
-                    className="absolute right-3 top-1/2 z-20 inline-flex h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-[var(--border-gold)] bg-[var(--surface)]/85 text-[var(--gold-light)] backdrop-blur-xs transition hover:scale-105 hover:brightness-110 sm:right-4"
-                  >
-                    <ChevronRight className="h-5 w-5" />
-                  </button>
-                </>
-              )}
-            </div>
+            </SwipeStage>
 
             {/* Bottom Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[var(--border)] bg-[var(--bg-alt)] px-4 py-3 sm:px-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border)] bg-[var(--bg-alt)] px-4 py-3 sm:px-5">
               <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                 <span className="shrink-0 rounded-md bg-[var(--gold)] px-2.5 py-1 text-[0.7rem] font-extrabold uppercase tracking-[0.05em] text-[var(--btn-primary-text)]">
                   {CAT_LABELS[activeHighlight.cat]}
@@ -323,18 +555,40 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
                 </div>
               )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  setLightboxSource('highlights');
-                  setLightboxItemId(activeHighlight.id);
-                  setLightboxOpen(true);
-                }}
-                className="mca-btn-secondary inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[0.78rem] font-bold transition hover:brightness-110"
-              >
-                <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
-                View Fullscreen
-              </button>
+              <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLightboxSource('highlights');
+                    setLightboxItemId(activeHighlight.id);
+                    setLightboxOpen(true);
+                  }}
+                  className="mca-btn-secondary inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[0.78rem] font-bold transition hover:brightness-110"
+                >
+                  <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  View Fullscreen
+                </button>
+                {highlightItems.length > 1 && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleStepHighlight(-1)}
+                      aria-label="Previous highlight"
+                      className="mca-btn-secondary inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg transition hover:brightness-110"
+                    >
+                      <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleStepHighlight(1)}
+                      aria-label="Next highlight"
+                      className="mca-btn-secondary inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg transition hover:brightness-110"
+                    >
+                      <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         ) : (
@@ -353,14 +607,14 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
           </div>
         )}
 
-        {/* Category-by-Category Compact 3-Column Grid with Arrow Navigation */}
+        {/* Category-by-Category Compact 3-Column Grid with Swipe Navigation */}
         <div className="space-y-8">
           <div className="border-b border-[var(--border)] pb-3">
             <h2 className="text-[1.35rem] font-extrabold text-[var(--text)]">
               Browse by Category
             </h2>
             <p className="m-0 text-[0.84rem] text-[var(--text-muted)]">
-              Explore photos per category in a clean, compact layout with arrow navigation.
+              Swipe left or right on any photo card to explore each category.
             </p>
           </div>
 
@@ -368,8 +622,14 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
             {categories.map(({ cat, label }) => {
               const catItems = items.filter((i) => i.cat === cat);
               const hasItems = catItems.length > 0;
-              const currentIndex = hasItems ? (catIndices[cat] || 0) % catItems.length : 0;
+              const currentIndex = hasItems
+                ? (catIndices[cat] || 0) % catItems.length
+                : 0;
               const currentCatItem = hasItems ? catItems[currentIndex] : null;
+              const progressPct =
+                catItems.length > 1
+                  ? ((currentIndex + 1) / catItems.length) * 100
+                  : 100;
 
               const handleCatStep = (dir: -1 | 1) => {
                 if (catItems.length <= 1) return;
@@ -400,79 +660,66 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
                     )}
                   </div>
 
-                  {/* Landscape Category Photo Frame */}
+                  {/* Swipeable Landscape Category Photo Frame */}
                   <div className="relative aspect-[16/10] w-full overflow-hidden bg-[var(--bg-alt)]">
-                    {currentCatItem ? (
-                      currentCatItem.imageDataUrl ? (
-                        <img
-                          src={currentCatItem.imageDataUrl}
-                          alt={currentCatItem.title}
-                          loading="lazy"
-                          decoding="async"
-                          className="h-full w-full object-cover"
-                        />
+                    <SwipeStage
+                      enabled={catItems.length > 1}
+                      onSwipeNext={() => handleCatStep(1)}
+                      onSwipePrev={() => handleCatStep(-1)}
+                      className="h-full w-full"
+                    >
+                      {currentCatItem ? (
+                        currentCatItem.imageDataUrl ? (
+                          <SmartGalleryImage
+                            src={currentCatItem.imageDataUrl}
+                            alt={currentCatItem.title}
+                            lazy
+                          />
+                        ) : (
+                          <div className="mca-gallery-thumb relative z-10 flex h-full w-full flex-col items-center justify-center px-8 text-center text-[var(--gold-light)]">
+                            <span className="text-[3.2rem] leading-none">
+                              {currentCatItem.icon}
+                            </span>
+                            <strong className="mt-2 text-[1rem] font-extrabold text-[var(--text)]">
+                              {currentCatItem.title}
+                            </strong>
+                            <small className="mt-1 text-[0.78rem] text-[var(--text-muted)]">
+                              {currentCatItem.desc}
+                            </small>
+                          </div>
+                        )
                       ) : (
-                        <div className="mca-gallery-thumb relative z-10 flex h-full w-full flex-col items-center justify-center px-8 text-center text-[var(--gold-light)]">
-                          <span className="text-[3.2rem] leading-none">
-                            {currentCatItem.icon}
+                        <div className="flex h-full w-full flex-col items-center justify-center px-8 text-center text-[var(--text-muted)]">
+                          <Images
+                            className="mb-2.5 h-10 w-10 text-[var(--gold-light)] opacity-55"
+                            aria-hidden="true"
+                          />
+                          <span className="text-[0.88rem] font-bold text-[var(--text)]">
+                            No photos yet
                           </span>
-                          <strong className="mt-2 text-[1rem] font-extrabold text-[var(--text)]">
-                            {currentCatItem.title}
-                          </strong>
-                          <small className="mt-1 text-[0.78rem] text-[var(--text-muted)]">
-                            {currentCatItem.desc}
-                          </small>
+                          <span className="mt-1 text-[0.76rem] text-[var(--text-muted)]">
+                            Photos uploaded under {label} will appear here.
+                          </span>
                         </div>
-                      )
-                    ) : (
-                      <div className="flex h-full w-full flex-col items-center justify-center px-8 text-center text-[var(--text-muted)]">
-                        <Images
-                          className="mb-2.5 h-10 w-10 text-[var(--gold-light)] opacity-55"
-                          aria-hidden="true"
-                        />
-                        <span className="text-[0.88rem] font-bold text-[var(--text)]">
-                          No photos yet
-                        </span>
-                        <span className="mt-1 text-[0.76rem] text-[var(--text-muted)]">
-                          Photos uploaded under {label} will appear here.
-                        </span>
-                      </div>
-                    )}
+                      )}
+                    </SwipeStage>
 
                     {catItems.length > 1 && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleCatStep(-1);
-                          }}
-                          aria-label="Previous photo"
-                          className="absolute left-2 top-1/2 z-20 inline-flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-[var(--border-gold)] bg-[var(--surface)]/90 text-[var(--gold-light)] shadow-xs backdrop-blur-xs transition hover:scale-105"
-                        >
-                          <ChevronLeft className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleCatStep(1);
-                          }}
-                          aria-label="Next photo"
-                          className="absolute right-2 top-1/2 z-20 inline-flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-[var(--border-gold)] bg-[var(--surface)]/90 text-[var(--gold-light)] shadow-xs backdrop-blur-xs transition hover:scale-105"
-                        >
-                          <ChevronRight className="h-4 w-4" />
-                        </button>
-                      </>
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-black/25">
+                        <div
+                          className="h-full bg-[var(--gold)] transition-all duration-300"
+                          style={{ width: `${progressPct}%` }}
+                        />
+                      </div>
                     )}
                   </div>
 
-                  {/* Fixed Footer — Standardized Card Description + View Full Photo */}
+                  {/* Fixed Footer — View Full Photo lower-left, arrow buttons lower-right */}
                   <div className="mt-auto flex flex-col gap-2.5 border-t border-[var(--border)] bg-[var(--bg-alt)] px-4 py-3">
                     <p className="m-0 line-clamp-2 min-h-[2.35rem] text-[0.78rem] leading-snug text-[var(--text-muted)]">
                       {GALLERY_CATEGORY_DETAILS[cat].desc}
                     </p>
-                    <div className="flex items-center justify-end">
+                    <div className="flex items-center justify-between gap-2">
                       <button
                         type="button"
                         disabled={!currentCatItem}
@@ -482,7 +729,7 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
                           setLightboxItemId(currentCatItem.id);
                           setLightboxOpen(true);
                         }}
-                        className={`mca-btn-secondary inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[0.78rem] font-bold transition ${
+                        className={`mca-btn-secondary inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-[0.76rem] font-bold transition ${
                           currentCatItem
                             ? 'cursor-pointer hover:brightness-110'
                             : 'cursor-not-allowed opacity-45'
@@ -491,6 +738,27 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
                         <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
                         View Full Photo
                       </button>
+
+                      {catItems.length > 1 && (
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleCatStep(-1)}
+                            aria-label={`Previous ${label} photo`}
+                            className="mca-btn-secondary inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg transition hover:brightness-110"
+                          >
+                            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleCatStep(1)}
+                            aria-label={`Next ${label} photo`}
+                            className="mca-btn-secondary inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg transition hover:brightness-110"
+                          >
+                            <ChevronRight className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -500,7 +768,7 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
         </div>
       </div>
 
-      {/* Fullscreen Lightbox Modal */}
+      {/* Fullscreen Lightbox Modal (Swipe-enabled) */}
       {lightboxOpen && activeLightboxItem && (
         <div
           className="fixed inset-0 z-[110] flex flex-col justify-between bg-black/94 p-4 backdrop-blur-xs sm:p-6"
@@ -531,51 +799,35 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
             </button>
           </div>
 
-          <div
-            className="relative my-4 flex min-h-0 flex-1 items-center justify-center"
-            onClick={(e) => e.stopPropagation()}
+          <SwipeStage
+            enabled={lightboxItems.length > 1}
+            onSwipeNext={() => handleStepLightbox(1)}
+            onSwipePrev={() => handleStepLightbox(-1)}
+            className="relative my-4 flex min-h-0 flex-1 items-center justify-center overflow-hidden"
           >
-            {activeLightboxItem.imageDataUrl ? (
-              <img
-                src={activeLightboxItem.imageDataUrl}
-                alt={activeLightboxItem.title}
-                className="max-h-full max-w-full rounded-lg object-contain"
-              />
-            ) : (
-              <div className="flex flex-col items-center justify-center rounded-2xl border border-[var(--border-gold)] bg-[var(--surface)] px-10 py-14 text-center">
-                <span className="text-[5rem] leading-none">
-                  {activeLightboxItem.icon}
-                </span>
-                <strong className="mt-4 text-[1.4rem] font-extrabold text-[var(--text)]">
-                  {activeLightboxItem.title}
-                </strong>
-                <p className="mb-0 mt-2 max-w-[46ch] text-[0.92rem] text-[var(--text-muted)]">
-                  {activeLightboxItem.desc}
-                </p>
-              </div>
-            )}
-
-            {lightboxItems.length > 1 && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => handleStepLightbox(-1)}
-                  aria-label="Previous photo"
-                  className="absolute left-2 top-1/2 inline-flex h-12 w-12 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-black/60 text-white transition hover:bg-black/90 sm:left-4"
-                >
-                  <ChevronLeft className="h-7 w-7" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleStepLightbox(1)}
-                  aria-label="Next photo"
-                  className="absolute right-2 top-1/2 inline-flex h-12 w-12 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-white/25 bg-black/60 text-white transition hover:bg-black/90 sm:right-4"
-                >
-                  <ChevronRight className="h-7 w-7" />
-                </button>
-              </>
-            )}
-          </div>
+            <div className="flex h-full w-full items-center justify-center">
+              {activeLightboxItem.imageDataUrl ? (
+                <img
+                  src={activeLightboxItem.imageDataUrl}
+                  alt={activeLightboxItem.title}
+                  draggable={false}
+                  className="max-h-full max-w-full rounded-lg object-contain"
+                />
+              ) : (
+                <div className="flex flex-col items-center justify-center rounded-2xl border border-[var(--border-gold)] bg-[var(--surface)] px-10 py-14 text-center">
+                  <span className="text-[5rem] leading-none">
+                    {activeLightboxItem.icon}
+                  </span>
+                  <strong className="mt-4 text-[1.4rem] font-extrabold text-[var(--text)]">
+                    {activeLightboxItem.title}
+                  </strong>
+                  <p className="mb-0 mt-2 max-w-[46ch] text-[0.92rem] text-[var(--text-muted)]">
+                    {activeLightboxItem.desc}
+                  </p>
+                </div>
+              )}
+            </div>
+          </SwipeStage>
 
           <div
             className="mx-auto max-w-[72ch] text-center text-white"
@@ -584,6 +836,11 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
             <strong className="block text-[1.08rem] font-bold">
               {GALLERY_CATEGORY_DETAILS[activeLightboxItem.cat].title}
             </strong>
+            {lightboxItems.length > 1 && (
+              <span className="mt-1 block text-[0.76rem] text-white/60">
+                Swipe left or right to browse
+              </span>
+            )}
           </div>
         </div>
       )}

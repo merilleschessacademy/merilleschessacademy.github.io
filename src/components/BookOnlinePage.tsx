@@ -10,6 +10,7 @@ import {
   Globe,
   PauseCircle,
   Tag,
+  UserCheck,
   X,
 } from 'lucide-react';
 import type {
@@ -30,7 +31,13 @@ import {
   DEFAULT_ENROLLMENT_AVAILABILITY,
   DEFAULT_GCASH_QR_PATH,
   buildActionLinks,
+  computeAgeFromBirthdate,
   formatApproxUsdFromPhp,
+  formatBirthdateDisplay,
+  formatF2FSlotsLabel,
+  getAccountLearners,
+  getF2FTrackSlotInfo,
+  getOnlineSlotsForDate,
   getStatusPillClasses,
   getTodayManilaStr,
   parsePhpNumber,
@@ -41,6 +48,7 @@ import { ActionLinksFeedback } from './ActionLinksFeedback';
 interface BookOnlinePageProps {
   classes: ClassProgram[];
   onlineSlots: OnlineSlot[];
+  extraSlotsByDate?: Record<string, OnlineSlot[]>;
   bookedMap: BookedMap;
   contact: ContactData;
   f2fSchedule: F2FScheduleData;
@@ -58,7 +66,10 @@ interface BookOnlinePageProps {
   ) => void;
   onBookSlot: (dateStr: string, slotId: string) => void;
   onBookMultipleSlots?: (bookings: { dateStr: string; slotId: string }[]) => void;
+  onIncrementF2FSlot?: (track: F2FTrackKey) => void;
   onRedeemVoucher?: (voucherId: string) => void;
+  onUpdateLearnerLevel?: (accountId: string, learnerId: string, level: string) => void;
+  onSaveFacebookUrl?: (accountId: string, facebookUrl: string) => void;
   onNavigate?: (route: RouteId) => void;
 }
 
@@ -128,6 +139,7 @@ function formatF2FDate(ymd: string): { main: string; weekday: string } | null {
 export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
   classes,
   onlineSlots,
+  extraSlotsByDate,
   bookedMap,
   contact,
   f2fSchedule,
@@ -139,7 +151,10 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
   onAddTransaction,
   onBookSlot,
   onBookMultipleSlots,
+  onIncrementF2FSlot,
   onRedeemVoucher,
+  onUpdateLearnerLevel,
+  onSaveFacebookUrl,
   onNavigate,
 }) => {
   const availability: EnrollmentAvailability = {
@@ -275,23 +290,15 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
   }, [timeModalDateStr]);
 
   // Online booking form state
-  const [studentName, setStudentName] = useState('');
-  const [studentAge, setStudentAge] = useState('');
-  const [studentLevel, setStudentLevel] = useState('Zero Knowledge');
   const [paymentMode, setPaymentMode] = useState(
     paymentSettings.gcashEnabled ? 'GCash (Local)' : 'Wise (International)'
   );
-  const [userContact, setUserContact] = useState('');
   const [actionLinks, setActionLinks] = useState<PreparedActionLinks | null>(
     null
   );
   const [errorMsg, setErrorMsg] = useState('');
 
   // Face-to-Face enrollment form state
-  const [f2fName, setF2fName] = useState('');
-  const [f2fAge, setF2fAge] = useState('');
-  const [f2fLevel, setF2fLevel] = useState('Zero Knowledge');
-  const [f2fContact, setF2fContact] = useState('');
   const [f2fPaymentMode, setF2fPaymentMode] = useState(
     paymentSettings.gcashEnabled ? 'GCash (Local)' : 'Wise (International)'
   );
@@ -314,14 +321,73 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
   const [f2fErrorMsg, setF2fErrorMsg] = useState('');
   const [copiedPayKey, setCopiedPayKey] = useState('');
 
+  // Multi-child / learner selection + editable chess level & F2F Facebook link
+  const accountLearners = useMemo(
+    () => getAccountLearners(currentStudent),
+    [currentStudent]
+  );
+  const [selectedOnlineLearnerId, setSelectedOnlineLearnerId] = useState('');
+  const [onlineChessLevel, setOnlineChessLevel] = useState('Zero Knowledge');
+  const [selectedF2FLearnerId, setSelectedF2FLearnerId] = useState('');
+  const [f2fChessLevel, setF2fChessLevel] = useState('Zero Knowledge');
+  const [f2fFacebookUrl, setF2fFacebookUrl] = useState('');
+
   useEffect(() => {
-    if (!currentStudent) return;
-    const defaultContact =
-      currentStudent.email || currentStudent.mobile || currentStudent.whatsapp || '';
-    setStudentName((prev) => prev || currentStudent.fullName);
-    setUserContact((prev) => prev || defaultContact);
-    setF2fName((prev) => prev || currentStudent.fullName);
-    setF2fContact((prev) => prev || defaultContact);
+    if (!currentStudent) {
+      setSelectedOnlineLearnerId('');
+      setSelectedF2FLearnerId('');
+      return;
+    }
+    const learners = getAccountLearners(currentStudent);
+    const defaultLearner = learners[0];
+    if (defaultLearner) {
+      setSelectedOnlineLearnerId((prev) =>
+        learners.some((l) => l.id === prev) ? prev : defaultLearner.id
+      );
+      setSelectedF2FLearnerId((prev) =>
+        learners.some((l) => l.id === prev) ? prev : defaultLearner.id
+      );
+    }
+    setF2fFacebookUrl((prev) => prev || currentStudent.facebookUrl || '');
+  }, [currentStudent]);
+
+  const activeOnlineLearner = useMemo(
+    () =>
+      accountLearners.find((l) => l.id === selectedOnlineLearnerId) ||
+      accountLearners[0] ||
+      null,
+    [accountLearners, selectedOnlineLearnerId]
+  );
+
+  const activeF2FLearner = useMemo(
+    () =>
+      accountLearners.find((l) => l.id === selectedF2FLearnerId) ||
+      accountLearners[0] ||
+      null,
+    [accountLearners, selectedF2FLearnerId]
+  );
+
+  useEffect(() => {
+    if (activeOnlineLearner) {
+      setOnlineChessLevel(activeOnlineLearner.level || 'Zero Knowledge');
+    }
+  }, [activeOnlineLearner]);
+
+  useEffect(() => {
+    if (activeF2FLearner) {
+      setF2fChessLevel(activeF2FLearner.level || 'Zero Knowledge');
+    }
+  }, [activeF2FLearner]);
+
+  const accountContactDisplay = useMemo(() => {
+    if (!currentStudent) return '';
+    return [
+      currentStudent.mobile ? `PH: ${currentStudent.mobile}` : '',
+      currentStudent.whatsapp ? `WA: ${currentStudent.whatsapp}` : '',
+      currentStudent.email,
+    ]
+      .filter(Boolean)
+      .join(' · ');
   }, [currentStudent]);
 
   const onlineCls = classes.find((c) => c.isOnlineCalendar) || classes[0];
@@ -364,13 +430,23 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
     f2fTrackMap.advanced ||
     f2fTrackMap.elite;
 
+  const activeF2FSlotInfo = useMemo(
+    () => getF2FTrackSlotInfo(f2fSchedule, f2fTrack),
+    [f2fSchedule, f2fTrack]
+  );
+
   // Sorted list of selected online sessions for display, rate calculation, and submission
   const selectedSessionList = useMemo(() => {
     return Object.entries(selectedSessions)
       .filter(([dateStr, slotId]) => openWeekdaySet.has(dateStr) && slotId)
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([dateStr, slotId]) => {
-        const slotObj = onlineSlots.find((s) => s.id === slotId) || null;
+        const daySlots = getOnlineSlotsForDate(
+          dateStr,
+          onlineSlots,
+          extraSlotsByDate
+        );
+        const slotObj = daySlots.find((s) => s.id === slotId) || null;
         const [y, m, d] = dateStr.split('-').map(Number);
         const dateObj = new Date(y, m - 1, d);
         const dateLabel = dateObj.toLocaleDateString(undefined, {
@@ -390,7 +466,7 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
           localRange,
         };
       });
-  }, [selectedSessions, openWeekdaySet, onlineSlots, selectedTz]);
+  }, [selectedSessions, openWeekdaySet, onlineSlots, extraSlotsByDate, selectedTz]);
 
   const sessionCount = selectedSessionList.length;
 
@@ -572,10 +648,24 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
       setActionLinks(null);
       return;
     }
-    const cleanName = studentName.trim();
-    const cleanAge = studentAge.trim();
-    const cleanContact = userContact.trim();
+    const learner = activeOnlineLearner;
+    const cleanName = (learner?.fullName || currentStudent.fullName).trim();
+    const cleanBirthdate = (learner?.birthdate || '').trim();
+    const cleanAge = computeAgeFromBirthdate(cleanBirthdate, todayManilaStr);
+    const cleanLevel = onlineChessLevel.trim() || 'Zero Knowledge';
+    const cleanContact =
+      currentStudent.whatsapp ||
+      currentStudent.mobile ||
+      currentStudent.phone ||
+      currentStudent.email;
     const cleanRef = onlinePaymentRef.trim();
+    if (!cleanBirthdate || !cleanAge) {
+      setErrorMsg(
+        `Please add a valid birthdate for ${cleanName} in My Account first so we can auto-compute their age.`
+      );
+      setActionLinks(null);
+      return;
+    }
     if (!cleanRef) {
       setErrorMsg('Please enter your payment reference number first.');
       setActionLinks(null);
@@ -617,14 +707,20 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
       )
       .join(' | ');
 
+    if (learner && learner.level !== cleanLevel && onUpdateLearnerLevel) {
+      onUpdateLearnerLevel(currentStudent.id, learner.id, cleanLevel);
+    }
+
     if (onAddTransaction) {
       onAddTransaction({
-        studentId: currentStudent?.id || null,
+        studentId: currentStudent.id,
+        learnerId: learner?.id || currentStudent.id,
+        parentEmail: currentStudent.email,
         studentName: cleanName,
         contact: cleanContact,
         type: 'online',
         title: onlineCls?.title || 'Online 1-on-1 Coaching',
-        details: `${sessionCount} Session${sessionCount > 1 ? 's' : ''}: ${scheduleCompactList} · Age ${cleanAge} · ${studentLevel}${pkgNote}${voucherNote}${refNote}`,
+        details: `${sessionCount} Session${sessionCount > 1 ? 's' : ''}: ${scheduleCompactList} · Birthdate ${cleanBirthdate} (Age ${cleanAge}) · ${cleanLevel}${pkgNote}${voucherNote}${refNote}`,
         amount: finalAmountLabel,
         paymentMode,
       });
@@ -640,8 +736,9 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
     const msg = `MCA 1-on-1 Online Booking (${sessionCount} Session${sessionCount > 1 ? 's' : ''})\n` +
       `Schedules Booked (1 hr/day):\n${scheduleMessageLines}\n` +
       `Student: ${cleanName}\n` +
+      `Birthdate: ${cleanBirthdate}\n` +
       `Age: ${cleanAge}\n` +
-      `Chess Level: ${studentLevel}\n` +
+      `Chess Level: ${cleanLevel}\n` +
       (is10PkgActive ? `Promo: 10-Session Package (-₱1,000 automatic discount)\n` : '') +
       (hasVoucher ? `Promo Code: ${appliedOnlineVoucher!.code} (-₱${onlineVoucherDiscountPhp.toLocaleString()})\n` : '') +
       `Rate: ${finalAmountLabel}\n` +
@@ -658,13 +755,6 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
       )
     );
 
-    setStudentName(currentStudent?.fullName || '');
-    setStudentAge('');
-    setUserContact(
-      currentStudent
-        ? currentStudent.email || currentStudent.mobile || currentStudent.whatsapp || ''
-        : ''
-    );
     setSelectedSessions({});
     setAppliedOnlineVoucher(null);
     setOnlinePromoInput('');
@@ -691,15 +781,44 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
       setF2fActionLinks(null);
       return;
     }
+    if (activeF2FSlotInfo.hasSchedule && activeF2FSlotInfo.remaining <= 0) {
+      setF2fErrorMsg(
+        'This class is currently full. Please check back or message us directly.'
+      );
+      setF2fActionLinks(null);
+      return;
+    }
     const trackTitle = selectedF2FCls?.title || 'Face-to-Face Class';
     const trackRate = selectedF2FCls
       ? `${selectedF2FCls.rate} ${selectedF2FCls.rateSub}`
       : '';
-    const cleanName = f2fName.trim();
-    const cleanAge = f2fAge.trim();
-    const cleanContact = f2fContact.trim();
+    const learner = activeF2FLearner;
+    const cleanName = (learner?.fullName || currentStudent.fullName).trim();
+    const cleanBirthdate = (learner?.birthdate || '').trim();
+    const cleanAge = computeAgeFromBirthdate(cleanBirthdate, todayManilaStr);
+    const cleanLevel = f2fChessLevel.trim() || 'Zero Knowledge';
+    const cleanFb = f2fFacebookUrl.trim();
+    const cleanContact =
+      currentStudent.mobile ||
+      currentStudent.whatsapp ||
+      currentStudent.phone ||
+      currentStudent.email;
     const cleanNotes = f2fNotes.trim();
     const cleanRef = f2fPaymentRef.trim();
+    if (!cleanBirthdate || !cleanAge) {
+      setF2fErrorMsg(
+        `Please add a valid birthdate for ${cleanName} in My Account first so we can auto-compute their age.`
+      );
+      setF2fActionLinks(null);
+      return;
+    }
+    if (!cleanFb) {
+      setF2fErrorMsg(
+        'Please enter your Facebook account or profile link for Face-to-Face coordination.'
+      );
+      setF2fActionLinks(null);
+      return;
+    }
     if (!cleanRef) {
       setF2fErrorMsg('Please enter your payment reference number first.');
       setF2fActionLinks(null);
@@ -723,19 +842,30 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
       onRedeemVoucher(appliedF2FVoucher.id);
     }
 
+    if (learner && learner.level !== cleanLevel && onUpdateLearnerLevel) {
+      onUpdateLearnerLevel(currentStudent.id, learner.id, cleanLevel);
+    }
+    if (cleanFb && onSaveFacebookUrl && cleanFb !== (currentStudent.facebookUrl || '')) {
+      onSaveFacebookUrl(currentStudent.id, cleanFb);
+    }
+
+    onIncrementF2FSlot?.(f2fTrack);
+
     if (onAddTransaction) {
       onAddTransaction({
-        studentId: currentStudent?.id || null,
+        studentId: currentStudent.id,
+        learnerId: learner?.id || currentStudent.id,
+        parentEmail: currentStudent.email,
         studentName: cleanName,
         contact: cleanContact,
         type: 'f2f',
         title: trackTitle,
-        details: `${f2fSchedule.batchTitle} (${activeF2FTrackMode} Sessions) · Age ${cleanAge} · ${f2fLevel}${discountTag ? ` · ${discountTag}` : ''}${refNote}${cleanNotes ? ` · ${cleanNotes}` : ''}`,
+        details: `${f2fSchedule.batchTitle} (${activeF2FTrackMode} Sessions) · Birthdate ${cleanBirthdate} (Age ${cleanAge}) · ${cleanLevel} · FB: ${cleanFb}${discountTag ? ` · ${discountTag}` : ''}${refNote}${cleanNotes ? ` · ${cleanNotes}` : ''}`,
         amount: finalAmountText,
         paymentMode: f2fPaymentMode,
       });
     }
-    const msg = `MCA Face-to-Face Enrollment\nProgram: ${trackTitle} ${trackRate}\nBatch: ${f2fSchedule.batchTitle} (${activeF2FTrackMode} Sessions)\nStudent Name: ${cleanName}\nAge: ${cleanAge}\nChess Level: ${f2fLevel}${
+    const msg = `MCA Face-to-Face Enrollment\nProgram: ${trackTitle} ${trackRate}\nBatch: ${f2fSchedule.batchTitle} (${activeF2FTrackMode} Sessions)\nStudent Name: ${cleanName}\nBirthdate: ${cleanBirthdate}\nAge: ${cleanAge}\nChess Level: ${cleanLevel}\nFacebook: ${cleanFb}${
       discountTag ? `\nDiscount Applied: ${discountTag}\nFinal Total: ${finalAmountText}` : ''
     }\nContact: ${cleanContact}\nPayment Mode: ${f2fPaymentMode}${
       cleanRef ? `\nPayment Ref No.: ${cleanRef}` : ''
@@ -747,13 +877,6 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
         `MCA F2F Enrollment: ${trackTitle} — ${cleanName}`,
         msg
       )
-    );
-    setF2fName(currentStudent?.fullName || '');
-    setF2fAge('');
-    setF2fContact(
-      currentStudent
-        ? currentStudent.email || currentStudent.mobile || currentStudent.whatsapp || ''
-        : ''
     );
     setF2fNotes('');
     setAppliedF2FVoucher(null);
@@ -1094,8 +1217,8 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                 Online &amp; Face-to-Face Enrollments Are Temporarily Paused
               </strong>
               <p className="mb-0 mt-0.5 text-[var(--text-muted)]">
-                Coach Nezil is currently away / on schedule break. Please feel
-                free to reach out on Messenger or email for advance inquiries.
+                Enrollment is currently paused. Please check back soon or reach
+                out via Messenger or email for advance inquiries.
               </p>
             </div>
           </div>
@@ -1104,7 +1227,7 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
         {/* Online vs Face-to-Face Enrollment Switcher */}
         <div className="mb-8 flex justify-center">
           <div
-            className="inline-flex flex-wrap gap-1.5 rounded-xl border border-[var(--border-gold)] bg-[var(--bg-alt)] p-1.5"
+            className="grid w-full max-w-[460px] grid-cols-2 gap-1.5 rounded-xl border border-[var(--border-gold)] bg-[var(--bg-alt)] p-1.5 sm:inline-flex sm:w-auto sm:max-w-none"
             role="tablist"
             aria-label="Enrollment Type"
           >
@@ -1113,15 +1236,15 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
               role="tab"
               aria-selected={enrollTab === 'online'}
               onClick={() => setEnrollTab('online')}
-              className={`cursor-pointer rounded-lg px-5 py-2.5 text-[0.88rem] font-bold transition ${
+              className={`cursor-pointer rounded-lg px-2.5 py-2.5 text-center text-[0.76rem] font-bold leading-tight transition sm:px-5 sm:text-[0.88rem] ${
                 enrollTab === 'online'
                   ? 'mca-btn-primary'
                   : 'text-[var(--text-muted)] hover:text-[var(--text)]'
               }`}
             >
-              Online 1-on-1 Coaching
+              <span>Online 1-on-1 Coaching</span>
               {!isOnlineOpen && (
-                <span className="ml-1.5 rounded bg-[rgba(248,113,113,0.22)] px-1.5 py-0.5 text-[0.68rem] font-extrabold text-[var(--red)]">
+                <span className="mt-1 inline-block rounded bg-[rgba(248,113,113,0.22)] px-1.5 py-0.5 text-[0.65rem] font-extrabold text-[var(--red)] sm:ml-1.5 sm:mt-0 sm:text-[0.68rem]">
                   Paused
                 </span>
               )}
@@ -1131,15 +1254,15 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
               role="tab"
               aria-selected={enrollTab === 'f2f'}
               onClick={() => setEnrollTab('f2f')}
-              className={`cursor-pointer rounded-lg px-5 py-2.5 text-[0.88rem] font-bold transition ${
+              className={`cursor-pointer rounded-lg px-2.5 py-2.5 text-center text-[0.76rem] font-bold leading-tight transition sm:px-5 sm:text-[0.88rem] ${
                 enrollTab === 'f2f'
                   ? 'mca-btn-primary'
                   : 'text-[var(--text-muted)] hover:text-[var(--text)]'
               }`}
             >
-              Face-to-Face Classes
+              <span>Face-to-Face Classes</span>
               {!isF2FOpen && (
-                <span className="ml-1.5 rounded bg-[rgba(248,113,113,0.22)] px-1.5 py-0.5 text-[0.68rem] font-extrabold text-[var(--red)]">
+                <span className="mt-1 inline-block rounded bg-[rgba(248,113,113,0.22)] px-1.5 py-0.5 text-[0.65rem] font-extrabold text-[var(--red)] sm:ml-1.5 sm:mt-0 sm:text-[0.68rem]">
                   Paused
                 </span>
               )}
@@ -1177,7 +1300,7 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                   href={`mailto:${contact.email}?subject=${encodeURIComponent('Online 1-on-1 Coaching Inquiry')}`}
                   className="mca-btn-secondary rounded-[10px] px-5 py-2.5 text-[0.86rem] font-bold no-underline"
                 >
-                  Email Coach Nezil
+                  Email Us
                 </a>
               </div>
             </div>
@@ -1287,9 +1410,14 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                   const isAllowedDay = allowedOnlineDays.includes(dow);
                   const isInWindow = openWeekdaySet.has(ymd);
                   const isPast = ymd < todayManilaStr;
+                  const daySlots = getOnlineSlotsForDate(
+                    ymd,
+                    onlineSlots,
+                    extraSlotsByDate
+                  );
                   const taken = bookedMap[ymd] || [];
                   const isFull =
-                    onlineSlots.length > 0 && taken.length >= onlineSlots.length;
+                    daySlots.length > 0 && taken.length >= daySlots.length;
                   const isPartial = taken.length > 0 && !isFull;
                   const isSelected = Boolean(selectedSessions[ymd]);
                   const isToday = ymd === todayManilaStr;
@@ -1459,11 +1587,11 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                             {item.dateLabel}
                           </strong>
                           {item.slotObj ? (
-                            <span className="block truncate text-[0.69rem] font-semibold leading-tight text-[var(--gold-light)]">
+                            <span className="block text-[0.69rem] font-semibold leading-snug text-[var(--gold-light)]">
                               <Clock className="mr-0.5 inline h-2.5 w-2.5" />
                               {item.slotObj.startPht} PHT
-                              <span className="ml-1 font-normal text-[var(--text-muted)]">
-                                ({item.localRange})
+                              <span className="block text-[0.66rem] font-normal leading-snug text-[var(--text-muted)]">
+                                {clocks.tzAbbr || 'Local'}: {item.localRange}
                               </span>
                             </span>
                           ) : (
@@ -1495,83 +1623,144 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
               </div>
 
               <form onSubmit={handleOnlineSubmit}>
-                <div className="mb-3.5">
-                  <label
-                    htmlFor="calStudentName"
-                    className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
-                  >
-                    Student Name
-                  </label>
-                  <input
-                    id="calStudentName"
-                    type="text"
-                    className="mca-input"
-                    required
-                    placeholder="Full Name"
-                    value={studentName}
-                    onChange={(e) => setStudentName(e.target.value)}
-                  />
-                </div>
+                {currentStudent ? (
+                  <div className="mb-4 rounded-xl border border-[var(--border-gold)] bg-[var(--bg-alt)] p-3.5">
+                    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[0.74rem] font-bold uppercase tracking-[0.06em] text-[var(--gold-light)]">
+                        <UserCheck className="h-3.5 w-3.5" />
+                        Student Details (From Account)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate?.('student')}
+                        className="cursor-pointer bg-transparent p-0 text-[0.74rem] font-bold text-[var(--gold-light)] underline hover:brightness-110"
+                      >
+                        {accountLearners.length > 1
+                          ? 'Manage Family / Profile'
+                          : '+ Add Child / Edit Profile'}
+                      </button>
+                    </div>
 
-                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                  <div className="mb-3.5">
-                    <label
-                      htmlFor="calStudentAge"
-                      className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
-                    >
-                      Age
-                    </label>
-                    <input
-                      id="calStudentAge"
-                      type="number"
-                      min={4}
-                      max={99}
-                      className="mca-input"
-                      required
-                      placeholder="e.g. 10"
-                      value={studentAge}
-                      onChange={(e) => setStudentAge(e.target.value)}
-                    />
-                  </div>
-                  <div className="mb-3.5">
-                    <label
-                      htmlFor="calStudentLevel"
-                      className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
-                    >
-                      Chess Level
-                    </label>
-                    <select
-                      id="calStudentLevel"
-                      className="mca-input"
-                      value={studentLevel}
-                      onChange={(e) => setStudentLevel(e.target.value)}
-                      required
-                    >
-                      <option value="Zero Knowledge">Zero Knowledge</option>
-                      <option value="Beginner">Beginner</option>
-                      <option value="Intermediate">Intermediate</option>
-                      <option value="Advanced">Advanced</option>
-                    </select>
-                  </div>
-                </div>
+                    {accountLearners.length > 1 && (
+                      <div className="mb-3">
+                        <label
+                          htmlFor="onlineSelectLearner"
+                          className="mb-1 block text-[0.78rem] font-semibold text-[var(--text-muted)]"
+                        >
+                          Select Student to Enroll
+                        </label>
+                        <select
+                          id="onlineSelectLearner"
+                          className="mca-input py-2 text-[0.86rem]"
+                          value={activeOnlineLearner?.id || ''}
+                          onChange={(e) =>
+                            setSelectedOnlineLearnerId(e.target.value)
+                          }
+                        >
+                          {accountLearners.map((l) => {
+                            const lAge = computeAgeFromBirthdate(
+                              l.birthdate,
+                              todayManilaStr
+                            );
+                            return (
+                              <option key={l.id} value={l.id}>
+                                {l.fullName}
+                                {lAge ? ` (Age ${lAge})` : ''}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
+                    )}
 
-                <div className="mb-4">
-                  <label
-                    htmlFor="calContact"
-                    className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
-                  >
-                    WhatsApp / Email / Messenger
-                  </label>
-                  <input
-                    id="calContact"
-                    type="text"
-                    className="mca-input"
-                    required
-                    placeholder="0912... or email"
-                    value={userContact}
-                    onChange={(e) => setUserContact(e.target.value)}
-                  />
-                </div>
+                    {(() => {
+                      const lAge = activeOnlineLearner?.birthdate
+                        ? computeAgeFromBirthdate(
+                            activeOnlineLearner.birthdate,
+                            todayManilaStr
+                          )
+                        : '';
+                      const lBirth = formatBirthdateDisplay(
+                        activeOnlineLearner?.birthdate
+                      );
+                      return (
+                        <>
+                          <div className="space-y-1 text-[0.83rem]">
+                            <div className="flex justify-between gap-2">
+                              <span className="text-[var(--text-muted)]">
+                                Name
+                              </span>
+                              <strong className="text-right text-[var(--text)]">
+                                {activeOnlineLearner?.fullName ||
+                                  currentStudent.fullName}
+                              </strong>
+                            </div>
+                            <div className="flex justify-between gap-2">
+                              <span className="text-[var(--text-muted)]">
+                                Birthdate / Age
+                              </span>
+                              <strong className="text-right text-[var(--text)]">
+                                {activeOnlineLearner?.birthdate && lAge
+                                  ? `${lBirth || activeOnlineLearner.birthdate} (${lAge} yrs old)`
+                                  : 'Missing — please update'}
+                              </strong>
+                            </div>
+                            <div className="flex justify-between gap-2">
+                              <span className="text-[var(--text-muted)]">
+                                Contact
+                              </span>
+                              <strong className="text-right text-[var(--text)]">
+                                {accountContactDisplay}
+                              </strong>
+                            </div>
+                          </div>
+                          {(!activeOnlineLearner?.birthdate || !lAge) && (
+                            <p className="mb-0 mt-2.5 rounded-lg border border-[rgba(251,191,36,0.35)] bg-[rgba(251,191,36,0.1)] px-2.5 py-1.5 text-[0.76rem] text-[var(--amber)]">
+                              Please add a birthdate in{' '}
+                              <strong>My Account</strong> once so age
+                              auto-computes on every enrollment.
+                            </p>
+                          )}
+                        </>
+                      );
+                    })()}
+
+                    <div className="mt-3 border-t border-[var(--border)] pt-3">
+                      <label
+                        htmlFor="onlineCurrentLevel"
+                        className="mb-1 block text-[0.78rem] font-semibold text-[var(--text-muted)]"
+                      >
+                        Current Chess Level{' '}
+                        <span className="text-[0.7rem] font-normal">
+                          (update if changed)
+                        </span>
+                      </label>
+                      <select
+                        id="onlineCurrentLevel"
+                        className="mca-input py-2 text-[0.86rem]"
+                        value={onlineChessLevel}
+                        onChange={(e) => setOnlineChessLevel(e.target.value)}
+                        required
+                      >
+                        <option value="Zero Knowledge">Zero Knowledge</option>
+                        <option value="Beginner">Beginner</option>
+                        <option value="Intermediate">Intermediate</option>
+                        <option value="Advanced">Advanced</option>
+                      </select>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mb-4 rounded-xl border border-dashed border-[var(--border-gold)] bg-[var(--bg-alt)] p-4 text-center">
+                    <p className="m-0 text-[0.84rem] font-semibold text-[var(--text)]">
+                      One account for you or multiple children.
+                    </p>
+                    <p className="mb-0 mt-1 text-[0.78rem] text-[var(--text-muted)]">
+                      Sign in or create an account once — add each child under
+                      My Account so their details auto-fill and each enrollment
+                      stays separated.
+                    </p>
+                  </div>
+                )}
 
                 {/* Returning Tutee / Promo Code Box (Online) */}
                 <div className="mb-4 rounded-xl border border-[var(--border)] bg-[var(--bg-alt)] p-3.5">
@@ -1756,7 +1945,7 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                 href={`mailto:${contact.email}?subject=${encodeURIComponent('Face-to-Face Enrollment Inquiry')}`}
                 className="mca-btn-secondary rounded-[10px] px-5 py-2.5 text-[0.86rem] font-bold no-underline"
               >
-                Email Coach Nezil
+                Email Us
               </a>
             </div>
           </div>
@@ -1769,7 +1958,7 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                   <span className="text-[0.76rem] font-bold uppercase tracking-[0.1em] text-[var(--gold-light)]">
                     Choose a Class
                   </span>
-                  <div className="flex flex-wrap gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg-alt)] p-1">
+                  <div className="grid w-full min-w-0 grid-cols-[minmax(0,1.25fr)_minmax(0,1.25fr)_minmax(0,0.62fr)] gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg-alt)] p-1 sm:flex sm:w-auto sm:flex-nowrap">
                     {TRACK_BUTTONS.map((btn) => {
                       const active = f2fTrack === btn.key;
                       return (
@@ -1777,7 +1966,7 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                           key={btn.key}
                           type="button"
                           onClick={() => setF2fTrack(btn.key)}
-                          className={`cursor-pointer rounded-lg px-3 py-1.5 text-[0.78rem] font-bold transition ${
+                          className={`min-w-0 cursor-pointer rounded-lg px-1.5 py-1.5 text-center text-[0.62rem] font-bold leading-[1.15] transition sm:whitespace-nowrap sm:px-3 sm:text-[0.78rem] ${
                             active
                               ? 'mca-btn-primary'
                               : 'text-[var(--text-muted)] hover:text-[var(--text)]'
@@ -1834,6 +2023,50 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                           {selectedF2FCls.venue}
                         </strong>
                       </li>
+                      {activeF2FSlotInfo.hasSchedule && (
+                        <li className="border-b border-[var(--border)] py-2">
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="text-[var(--text-muted)]">
+                              Available Slots
+                            </span>
+                            <strong
+                              className={`text-right ${
+                                activeF2FSlotInfo.remaining === 0
+                                  ? 'text-[var(--red)]'
+                                  : activeF2FSlotInfo.remaining <= 4
+                                    ? 'text-[var(--amber)]'
+                                    : 'text-[var(--green)]'
+                              }`}
+                            >
+                              {formatF2FSlotsLabel(
+                                activeF2FSlotInfo.remaining,
+                                activeF2FSlotInfo.max
+                              )}
+                            </strong>
+                          </div>
+                          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-alt)]">
+                            <div
+                              className={`h-full rounded-full transition-all ${
+                                activeF2FSlotInfo.remaining === 0
+                                  ? 'bg-[var(--red)]'
+                                  : activeF2FSlotInfo.remaining <= 4
+                                    ? 'bg-[var(--amber)]'
+                                    : 'bg-[var(--green)]'
+                              }`}
+                              style={{
+                                width: `${Math.min(
+                                  100,
+                                  Math.round(
+                                    (activeF2FSlotInfo.remaining /
+                                      Math.max(1, activeF2FSlotInfo.max)) *
+                                      100
+                                  )
+                                )}%`,
+                              }}
+                            />
+                          </div>
+                        </li>
+                      )}
                       <li className="flex items-start justify-between gap-3 pt-2.5">
                         <span className="text-[var(--text-muted)]">Rate</span>
                         <div className="text-right">
@@ -1929,81 +2162,163 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                 Reserve Your Seat
               </h3>
               <form onSubmit={handleF2FSubmit}>
-                <div className="mb-3.5">
-                  <label
-                    htmlFor="f2fStudentName"
-                    className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
-                  >
-                    Student Name
-                  </label>
-                  <input
-                    id="f2fStudentName"
-                    type="text"
-                    className="mca-input"
-                    required
-                    placeholder="Full Name"
-                    value={f2fName}
-                    onChange={(e) => setF2fName(e.target.value)}
-                  />
-                </div>
-                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                  <div className="mb-3.5">
-                    <label
-                      htmlFor="f2fStudentAge"
-                      className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
-                    >
-                      Age
-                    </label>
-                    <input
-                      id="f2fStudentAge"
-                      type="number"
-                      min={4}
-                      max={99}
-                      className="mca-input"
-                      required
-                      placeholder="e.g. 10"
-                      value={f2fAge}
-                      onChange={(e) => setF2fAge(e.target.value)}
-                    />
+                {currentStudent ? (
+                  <div className="mb-4 rounded-xl border border-[var(--border-gold)] bg-[var(--bg-alt)] p-3.5">
+                    <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[0.74rem] font-bold uppercase tracking-[0.06em] text-[var(--gold-light)]">
+                        <UserCheck className="h-3.5 w-3.5" />
+                        Student Details (From Account)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate?.('student')}
+                        className="cursor-pointer bg-transparent p-0 text-[0.74rem] font-bold text-[var(--gold-light)] underline hover:brightness-110"
+                      >
+                        {accountLearners.length > 1
+                          ? 'Manage Family / Profile'
+                          : '+ Add Child / Edit Profile'}
+                      </button>
+                    </div>
+
+                    {accountLearners.length > 1 && (
+                      <div className="mb-3">
+                        <label
+                          htmlFor="f2fSelectLearner"
+                          className="mb-1 block text-[0.78rem] font-semibold text-[var(--text-muted)]"
+                        >
+                          Select Student to Enroll
+                        </label>
+                        <select
+                          id="f2fSelectLearner"
+                          className="mca-input py-2 text-[0.86rem]"
+                          value={activeF2FLearner?.id || ''}
+                          onChange={(e) =>
+                            setSelectedF2FLearnerId(e.target.value)
+                          }
+                        >
+                          {accountLearners.map((l) => {
+                            const lAge = computeAgeFromBirthdate(
+                              l.birthdate,
+                              todayManilaStr
+                            );
+                            return (
+                              <option key={l.id} value={l.id}>
+                                {l.fullName}
+                                {lAge ? ` (Age ${lAge})` : ''}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
+                    )}
+
+                    {(() => {
+                      const lAge = activeF2FLearner?.birthdate
+                        ? computeAgeFromBirthdate(
+                            activeF2FLearner.birthdate,
+                            todayManilaStr
+                          )
+                        : '';
+                      const lBirth = formatBirthdateDisplay(
+                        activeF2FLearner?.birthdate
+                      );
+                      return (
+                        <>
+                          <div className="space-y-1 text-[0.83rem]">
+                            <div className="flex justify-between gap-2">
+                              <span className="text-[var(--text-muted)]">
+                                Name
+                              </span>
+                              <strong className="text-right text-[var(--text)]">
+                                {activeF2FLearner?.fullName ||
+                                  currentStudent.fullName}
+                              </strong>
+                            </div>
+                            <div className="flex justify-between gap-2">
+                              <span className="text-[var(--text-muted)]">
+                                Birthdate / Age
+                              </span>
+                              <strong className="text-right text-[var(--text)]">
+                                {activeF2FLearner?.birthdate && lAge
+                                  ? `${lBirth || activeF2FLearner.birthdate} (${lAge} yrs old)`
+                                  : 'Missing — please update'}
+                              </strong>
+                            </div>
+                            <div className="flex justify-between gap-2">
+                              <span className="text-[var(--text-muted)]">
+                                Contact
+                              </span>
+                              <strong className="text-right text-[var(--text)]">
+                                {accountContactDisplay}
+                              </strong>
+                            </div>
+                          </div>
+                          {(!activeF2FLearner?.birthdate || !lAge) && (
+                            <p className="mb-0 mt-2.5 rounded-lg border border-[rgba(251,191,36,0.35)] bg-[rgba(251,191,36,0.1)] px-2.5 py-1.5 text-[0.76rem] text-[var(--amber)]">
+                              Please add a birthdate in{' '}
+                              <strong>My Account</strong> once so age
+                              auto-computes on every enrollment.
+                            </p>
+                          )}
+                        </>
+                      );
+                    })()}
+
+                    <div className="mt-3 space-y-3 border-t border-[var(--border)] pt-3">
+                      <div>
+                        <label
+                          htmlFor="f2fCurrentLevel"
+                          className="mb-1 block text-[0.78rem] font-semibold text-[var(--text-muted)]"
+                        >
+                          Current Chess Level{' '}
+                          <span className="text-[0.7rem] font-normal">
+                            (update if changed)
+                          </span>
+                        </label>
+                        <select
+                          id="f2fCurrentLevel"
+                          className="mca-input py-2 text-[0.86rem]"
+                          value={f2fChessLevel}
+                          onChange={(e) => setF2fChessLevel(e.target.value)}
+                          required
+                        >
+                          <option value="Zero Knowledge">Zero Knowledge</option>
+                          <option value="Beginner">Beginner</option>
+                          <option value="Intermediate">Intermediate</option>
+                          <option value="Advanced">Advanced</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="f2fFacebookUrl"
+                          className="mb-1 block text-[0.78rem] font-semibold text-[var(--text-muted)]"
+                        >
+                          Facebook Account / Profile Link
+                        </label>
+                        <input
+                          id="f2fFacebookUrl"
+                          type="text"
+                          className="mca-input py-2 text-[0.86rem]"
+                          required
+                          placeholder="facebook.com/yourprofile or Messenger name"
+                          value={f2fFacebookUrl}
+                          onChange={(e) => setF2fFacebookUrl(e.target.value)}
+                        />
+                      </div>
+                    </div>
                   </div>
-                  <div className="mb-3.5">
-                    <label
-                      htmlFor="f2fStudentLevel"
-                      className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
-                    >
-                      Chess Level
-                    </label>
-                    <select
-                      id="f2fStudentLevel"
-                      className="mca-input"
-                      value={f2fLevel}
-                      onChange={(e) => setF2fLevel(e.target.value)}
-                      required
-                    >
-                      <option value="Zero Knowledge">Zero Knowledge</option>
-                      <option value="Beginner">Beginner</option>
-                      <option value="Intermediate">Intermediate</option>
-                      <option value="Advanced">Advanced</option>
-                    </select>
+                ) : (
+                  <div className="mb-4 rounded-xl border border-dashed border-[var(--border-gold)] bg-[var(--bg-alt)] p-4 text-center">
+                    <p className="m-0 text-[0.84rem] font-semibold text-[var(--text)]">
+                      One account for you or multiple children.
+                    </p>
+                    <p className="mb-0 mt-1 text-[0.78rem] text-[var(--text-muted)]">
+                      Sign in or create an account once — add each child under
+                      My Account so their details auto-fill and each enrollment
+                      stays separated.
+                    </p>
                   </div>
-                </div>
-                <div className="mb-3.5">
-                  <label
-                    htmlFor="f2fContact"
-                    className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
-                  >
-                    Mobile / WhatsApp / Email
-                  </label>
-                  <input
-                    id="f2fContact"
-                    type="text"
-                    className="mca-input"
-                    required
-                    placeholder="0912... or email"
-                    value={f2fContact}
-                    onChange={(e) => setF2fContact(e.target.value)}
-                  />
-                </div>
+                )}
                 {/* Payment mode selected cleanly inside the payment box below */}
                 <div className="mb-4">
                   <label
@@ -2198,14 +2513,19 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
             year: 'numeric',
           }
         );
+        const modalSlots = getOnlineSlotsForDate(
+          timeModalDateStr,
+          onlineSlots,
+          extraSlotsByDate
+        );
         const takenForModal = bookedMap[timeModalDateStr] || [];
         const openCount = Math.max(
           0,
-          onlineSlots.length - takenForModal.length
+          modalSlots.length - takenForModal.length
         );
         const currentSlotIdForDay = selectedSessions[timeModalDateStr] || null;
         const currentSlotObj = currentSlotIdForDay
-          ? onlineSlots.find((s) => s.id === currentSlotIdForDay) || null
+          ? modalSlots.find((s) => s.id === currentSlotIdForDay) || null
           : null;
 
         return (
@@ -2217,7 +2537,7 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
             onClick={() => setTimeModalDateStr(null)}
           >
             <div
-              className="mca-card-shadow relative w-full max-w-[480px] rounded-2xl border border-[var(--border-gold)] bg-[var(--surface)] p-5"
+              className="mca-card-shadow relative w-full max-w-[600px] rounded-2xl border border-[var(--border-gold)] bg-[var(--surface)] p-5"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="mb-3 flex items-start justify-between gap-3 border-b border-[var(--border)] pb-2.5">
@@ -2230,7 +2550,7 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                     {modalDateLabel}
                   </h3>
                   <p className="mb-0 mt-0.5 text-[0.74rem] text-[var(--text-muted)]">
-                    {openCount} of {onlineSlots.length} slots open · Zoom &amp; Lichess / Chess.com
+                    {openCount} of {modalSlots.length} slots open · Zoom &amp; Lichess / Chess.com
                   </p>
                 </div>
                 <button
@@ -2269,13 +2589,13 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                 </div>
               )}
 
-              {onlineSlots.length === 0 ? (
+              {modalSlots.length === 0 ? (
                 <p className="m-0 py-4 text-center text-[0.84rem] text-[var(--text-muted)]">
                   No time slots configured yet.
                 </p>
               ) : (
                 <div className="grid max-h-[50vh] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
-                  {onlineSlots.map((slot) => {
+                  {modalSlots.map((slot) => {
                     const isBooked = takenForModal.includes(slot.id);
                     const isSelected = currentSlotIdForDay === slot.id;
                     const localSlotStr = getLocalSlotRange(
@@ -2306,7 +2626,7 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                           }
                           setTimeModalDateStr(null);
                         }}
-                        className={`flex items-center justify-between rounded-lg border px-3 py-2 text-left transition ${
+                        className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-left transition ${
                           isSelected
                             ? 'border-[var(--gold-light)] bg-[rgba(212,175,55,0.2)] font-bold'
                             : 'border-[var(--border)] bg-[var(--bg-alt)]'
@@ -2316,11 +2636,11 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                             : 'cursor-pointer hover:border-[var(--gold-light)] hover:bg-[var(--surface)]'
                         }`}
                       >
-                        <div className="min-w-0 pr-1">
-                          <strong className="block text-[0.82rem] text-[var(--gold-light)]">
+                        <div className="min-w-0 flex-1 pr-1">
+                          <strong className="block text-[0.82rem] leading-tight text-[var(--gold-light)]">
                             {slot.startPht} – {slot.endPht}
                           </strong>
-                          <span className="block truncate text-[0.7rem] text-[var(--text-muted)]">
+                          <span className="mt-0.5 block whitespace-normal break-words text-[0.72rem] leading-snug text-[var(--text-muted)]">
                             {clocks.tzAbbr || 'Local'}: {localSlotStr}
                           </span>
                         </div>

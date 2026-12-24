@@ -6,6 +6,7 @@ import type {
   F2FRatePreset,
   F2FSessionMode,
   GalleryItem,
+  LinkedStudentProfile,
   MerchItem,
   OnlineSlot,
   PreparedActionLinks,
@@ -127,9 +128,9 @@ export const DEFAULT_ENROLLMENT_AVAILABILITY: EnrollmentAvailability = {
   onlineOpen: true,
   f2fOpen: true,
   onlineClosedReason:
-    'Online 1-on-1 booking is temporarily paused (coach on vacation / schedule break). Please check back soon or message us directly.',
+    'Online 1-on-1 booking is temporarily paused. Please check back soon or message us directly.',
   f2fClosedReason:
-    'Face-to-Face classroom enrollment is temporarily paused (coach on vacation / upcoming batch preparation). Please check back soon or message us directly.',
+    'Face-to-Face classroom enrollment is temporarily paused. Please check back soon or message us directly.',
   onlineAvailableDays: [1, 2, 3, 4, 5],
 };
 
@@ -155,6 +156,87 @@ export function formatOnlineDaysLabel(days?: number[]): string {
   return ordered.map((d) => names[d]).join(', ');
 }
 
+export const DEFAULT_F2F_MAX_SLOTS = 12;
+
+export function formatTime24To12Pht(hour: number, min: number): string {
+  const safeH = Math.max(0, Math.min(23, Math.floor(hour || 0)));
+  const safeM = Math.max(0, Math.min(59, Math.floor(min || 0)));
+  const suffix = safeH >= 12 ? 'PM' : 'AM';
+  const h12 = safeH % 12 === 0 ? 12 : safeH % 12;
+  return `${h12}:${String(safeM).padStart(2, '0')} ${suffix}`;
+}
+
+export function getOnlineSlotsForDate(
+  dateStr: string,
+  regularSlots: OnlineSlot[],
+  extraSlotsByDate?: Record<string, OnlineSlot[]>
+): Array<OnlineSlot & { isExtra?: boolean }> {
+  const baseIds = new Set(regularSlots.map((s) => s.id));
+  const combined: Array<OnlineSlot & { isExtra?: boolean }> = regularSlots.map(
+    (s) => ({ ...s, isExtra: false })
+  );
+  const extras = extraSlotsByDate?.[dateStr] || [];
+  for (const ex of extras) {
+    if (!baseIds.has(ex.id) && !combined.some((c) => c.id === ex.id)) {
+      combined.push({ ...ex, isExtra: true });
+    }
+  }
+  return combined.sort((a, b) => a.hour * 60 + a.min - (b.hour * 60 + b.min));
+}
+
+export function getF2FTrackSlotInfo(
+  f2fSchedule:
+    | {
+        maxSlotsPerTrack?: number;
+        trackSlotsTaken?: {
+          beginner?: number;
+          advanced?: number;
+          elite?: number;
+        };
+        dates?: Array<{ date?: string }>;
+        trackDates?: {
+          beginner?: Array<{ date?: string }>;
+          advanced?: Array<{ date?: string }>;
+          elite?: Array<{ date?: string }>;
+        };
+      }
+    | undefined,
+  track: 'beginner' | 'advanced' | 'elite'
+): { max: number; taken: number; remaining: number; hasSchedule: boolean } {
+  const rawMax = Number(f2fSchedule?.maxSlotsPerTrack);
+  const max =
+    Number.isFinite(rawMax) && rawMax >= 1 ? Math.floor(rawMax) : DEFAULT_F2F_MAX_SLOTS;
+  const rawTaken = Number(f2fSchedule?.trackSlotsTaken?.[track] ?? 0);
+  const taken = Math.max(
+    0,
+    Math.min(max, Number.isFinite(rawTaken) ? Math.floor(rawTaken) : 0)
+  );
+  const datesForTrack =
+    track === 'elite'
+      ? f2fSchedule?.trackDates?.elite || []
+      : f2fSchedule?.trackDates?.[track] || f2fSchedule?.dates || [];
+  const hasSchedule = datesForTrack.some(
+    (item) => typeof item?.date === 'string' && item.date.trim().length > 0
+  );
+  return {
+    max,
+    taken,
+    remaining: Math.max(0, max - taken),
+    hasSchedule,
+  };
+}
+
+export function formatF2FSlotsLabel(
+  remaining: number,
+  max: number
+): string {
+  if (remaining <= 0) return 'Full';
+  if (remaining === 1) return 'Only 1 slot left!';
+  if (remaining <= 4) return `Only ${remaining} slots left!`;
+  if (remaining >= max) return `${max} slots open`;
+  return `${remaining} slots left`;
+}
+
 export const GALLERY_ITEMS: GalleryItem[] = DRIVE_GALLERY_ITEMS;
 
 export const DEFAULT_MERCH: MerchItem[] = [
@@ -168,28 +250,6 @@ export const DEFAULT_MERCH: MerchItem[] = [
     status: 'Available',
     imageDataUrl: './assets/defaults/merch_classic_tee.jpg',
     featured: true,
-  },
-  {
-    id: 'm2',
-    name: 'MCA Royal Gold Training Shirt',
-    category: 'T-Shirt',
-    price: '₱550',
-    sizes: 'XS, S, M, L, XL, XXL',
-    desc: 'Royal blue and gold edition shirt built for academy classes, team events, and weekend sparring.',
-    status: 'Pre-Order',
-    imageDataUrl: './assets/defaults/merch_apparel.jpg',
-    featured: false,
-  },
-  {
-    id: 'm3',
-    name: 'MCA Tournament Polo Shirt',
-    category: 'Apparel',
-    price: '₱650',
-    sizes: 'S, M, L, XL, XXL',
-    desc: 'Clean collared polo design for players, parents, and coaches representing MCA in local and regional tournaments.',
-    status: 'Pre-Order',
-    imageDataUrl: './assets/defaults/merch_tournament_polo.jpg',
-    featured: false,
   },
 ];
 
@@ -354,8 +414,15 @@ export const DEFAULT_DATA: SiteData = {
     { id: '19:00', startPht: '7:00 PM', endPht: '8:00 PM', hour: 19, min: 0 },
     { id: '20:30', startPht: '8:30 PM', endPht: '9:30 PM', hour: 20, min: 30 },
   ],
+  extraSlotsByDate: {},
   f2fSchedule: {
     mode: 5,
+    maxSlotsPerTrack: DEFAULT_F2F_MAX_SLOTS,
+    trackSlotsTaken: {
+      beginner: 0,
+      advanced: 0,
+      elite: 0,
+    },
     trackModes: {
       beginner: 5,
       advanced: 5,
@@ -422,63 +489,112 @@ export const DEFAULT_DATA: SiteData = {
       author: 'Melody P.',
       role: 'Parent',
       initials: 'MP',
-      text: 'My son Tyron has been a proud MCA student since 2021. With proper training, MCA helped him develop his talent and compete in Batang Pinoy, MRAA, and many other tournaments.',
-    },
-    {
-      tag: 'Online Coaching',
-      author: 'Jaymer E.',
-      role: 'Student',
-      initials: 'JE',
-      text: 'Nung nagsimula po ako sa MCA, tumaas ang Elo ko from 730 to 1000. Ngayon, 1225 Elo na po ako sa Chess.com!',
-    },
-    {
-      tag: 'Online & Tournament',
-      author: 'Eliya A.',
-      role: 'Student',
-      initials: 'EA',
-      text: 'Ever since I joined MCA, my chess skills have improved a lot. I learned the core principles of chess and gained the confidence to play against skilled players.',
+      text: 'My son Tyron has been a proud MCA student since 2021. With proper training, MCA helped him develop his talent and compete in Batang Pinoy, MRAA, and many other tournaments. Not only did his chess ability improve, but he also learned to truly enjoy the game with fellow enthusiasts.',
     },
     {
       tag: 'Face-to-Face',
-      author: 'Vivian E.',
+      author: 'Glamorose A.',
       role: 'Parent',
-      initials: 'VE',
-      text: 'My grandson Janjed is now set to compete in the upcoming City Meet thanks to MCA teaching, supporting, and improving his skills!',
+      initials: 'GA',
+      text: 'He became good at chess and developed great communication skills with other players.',
+    },
+    {
+      tag: 'Face-to-Face',
+      author: 'JV A.',
+      role: 'Parent',
+      initials: 'JA',
+      text: 'Simula nang mag-training si Rolan sa MCA, lalong umunlad ang kanyang kakayahan sa chess. Maraming salamat kay Coach Nezil sa walang sawang pasensya, tiyaga, at dedikasyon sa paghubog sa talento ng aming anak.',
+    },
+    {
+      tag: 'Face-to-Face',
+      author: 'Trixie S.',
+      role: 'Parent',
+      initials: 'TS',
+      text: "As a mom with zero knowledge about chess, I chose MCA because of their impressive credentials and responsiveness. You can really see Coach Nezil’s initiative in helping the kids improve, and I can clearly see the improvement in my child's gameplay.",
+    },
+    {
+      tag: 'Online',
+      author: 'Melody D.',
+      role: 'Parent',
+      initials: 'MD',
+      text: "The support and mentorship from MCA contributed to Savina's growth not only as a chess player but also as a more confident, patient, and determined individual. They encouraged her to accept challenges and enjoy the learning process.",
+    },
+    {
+      tag: 'Online',
+      author: 'Jean A.',
+      role: 'Parent',
+      initials: 'JA',
+      text: 'Since enrolling at MCA, our son’s Elo rating continues to climb—a steady sign that the training is effective. Coach Nezil guides each student through fundamentals, tactics, and strategic thinking. His progress even earned him a place to compete in Batang Pinoy 2026!',
     },
     {
       tag: 'Face-to-Face',
       author: 'Zhian C.',
-      role: 'Parent',
+      role: 'Student',
       initials: 'ZC',
-      text: 'The Face-to-Face Training Program was exactly what my daughter needed. It helped her refine her technique and bridged the gap between basics and execution.',
-    },
-    {
-      tag: 'Online & Tournament',
-      author: 'Krister P.',
-      role: 'Student',
-      initials: 'KP',
-      text: 'MCA transformed my playstyle for the better. Thanks to the sessions, my rating jumped from 1500 to 2250+!',
-    },
-    {
-      tag: 'Online Coaching',
-      author: 'Matthew V.',
-      role: 'Student',
-      initials: 'MV',
-      text: 'When I first joined Merilles Chess Academy, I was only 700 Elo. With Coach Nezil, I reached 1506 Elo in just 6 months!',
+      text: 'MCA has greatly helped me improve my chess skills. It taught me various openings and helped me develop critical thinking skills for my games. I highly recommend MCA to anyone looking to level up.',
     },
     {
       tag: 'Face-to-Face',
       author: 'Darlyn C.',
       role: 'Parent',
       initials: 'DC',
-      text: 'Malaki po ang in-improve ni Jamir, hindi lang sa chess pati na rin sa discipline and behavior. Kudos po to MCA!',
+      text: 'The Face-to-Face Training Program was exactly what my daughter needed. It helped her refine her technique, fix bad habits, and bridged the gap between knowing the basics and confidently executing them. Highly recommend!',
+    },
+    {
+      tag: 'Online',
+      author: 'Christine M.',
+      role: 'Parent',
+      initials: 'CM',
+      text: "Thank you very much for your patience and effort. Malaki po ang in-improve ni Jamir, hindi lang sa chess pati na rin sa discipline and behavior. Your passion brought us this far! Kudos po to MCA and to Ma'am Julia for being one of the backbones ng MCA.",
     },
     {
       tag: 'Face-to-Face',
-      author: 'Melody D.',
+      author: 'Shalla I.',
       role: 'Parent',
-      initials: 'MD',
-      text: "Our son's Elo rating continues to climb and earned him a place to compete in Batang Pinoy 2026!",
+      initials: 'SI',
+      text: 'It makes me so happy to see how much my son has improved since starting his training at MCA. Seeing his progress, growing confidence, better focus, and deeper understanding of the game makes all the effort worthwhile. A heartfelt thank you to Coach Nezil and Coach Julia!',
+    },
+    {
+      tag: 'Face-to-Face & Online',
+      author: 'Jaymer E.',
+      role: 'Student',
+      initials: 'JE',
+      text: 'Nung nagsimula po ako sa MCA, tumaas ang Elo ko from 730 to 1000. Ngayon, 1225 Elo na po ako sa Chess.com!',
+    },
+    {
+      tag: 'Face-to-Face',
+      author: 'Eliya A.',
+      role: 'Student',
+      initials: 'EA',
+      text: 'Ever since I joined MCA, my chess skills have improved a lot. Through the training and guidance of Coach Nezil, I learned the core principles of chess, became a better player, and gained the confidence to play against other highly skilled players.',
+    },
+    {
+      tag: 'Face-to-Face',
+      author: 'Vivian E.',
+      role: 'Grandmother',
+      initials: 'VE',
+      text: 'My grandson Janjed had a natural interest in chess, and we were encouraged to get him formal training. Thank you so much to MCA for teaching, supporting, and improving his skills. He is now set to compete in the upcoming City Meet!',
+    },
+    {
+      tag: 'Face-to-Face',
+      author: 'Krister P.',
+      role: 'Student',
+      initials: 'KP',
+      text: 'During my time at MCA, I gained so much confidence in chess. It was a memorable experience where I met strong players and learned that true strength in chess is about dedication, resilience, and using every defeat as a lesson to grow and improve.',
+    },
+    {
+      tag: 'Online',
+      author: 'Matthew V.',
+      role: 'Student',
+      initials: 'MV',
+      text: 'MCA transformed my playstyle for the better. The training helped me fix passive habits and blend my natural positional strategy with sharp tactics. Thanks to the sessions, my rating jumped from 1500 to 2250+!',
+    },
+    {
+      tag: 'Face-to-Face & Online',
+      author: 'Mile L.',
+      role: 'Student',
+      initials: 'ML',
+      text: 'When I first joined Merilles Chess Academy, I was only 700 Elo. With the help of Coach Nezil, proper training, and consistent practice, I was able to reach 1506 Elo in just 6 months!',
     },
   ],
   gallery: GALLERY_ITEMS.map((item) => ({ ...item })),
@@ -867,19 +983,83 @@ export function loadInitialSiteData(): SiteData {
                         : {}),
                     },
                   },
+                  maxSlotsPerTrack:
+                    Number.isFinite(Number(parsed.f2fSchedule.maxSlotsPerTrack)) &&
+                    Number(parsed.f2fSchedule.maxSlotsPerTrack) >= 1
+                      ? Math.floor(Number(parsed.f2fSchedule.maxSlotsPerTrack))
+                      : DEFAULT_F2F_MAX_SLOTS,
+                  trackSlotsTaken: {
+                    beginner: Math.max(
+                      0,
+                      Math.floor(
+                        Number(parsed.f2fSchedule.trackSlotsTaken?.beginner ?? 0) || 0
+                      )
+                    ),
+                    advanced: Math.max(
+                      0,
+                      Math.floor(
+                        Number(parsed.f2fSchedule.trackSlotsTaken?.advanced ?? 0) || 0
+                      )
+                    ),
+                    elite: Math.max(
+                      0,
+                      Math.floor(
+                        Number(parsed.f2fSchedule.trackSlotsTaken?.elite ?? 0) || 0
+                      )
+                    ),
+                  },
                 }
               : cloneData(DEFAULT_DATA.f2fSchedule),
+          extraSlotsByDate:
+            parsed.extraSlotsByDate &&
+            typeof parsed.extraSlotsByDate === 'object' &&
+            !Array.isArray(parsed.extraSlotsByDate)
+              ? parsed.extraSlotsByDate
+              : {},
+          testimonials:
+            Array.isArray(parsed.testimonials) &&
+            !(
+              parsed.testimonials.length === 9 &&
+              parsed.testimonials[0]?.author === 'Melody P.' &&
+              parsed.testimonials[7]?.author === 'Darlyn C.' &&
+              parsed.testimonials[8]?.author === 'Melody D.'
+            )
+              ? parsed.testimonials
+              : cloneData(DEFAULT_DATA.testimonials),
           enrollmentAvailability: parsed.enrollmentAvailability
-            ? {
-                ...cloneData(DEFAULT_ENROLLMENT_AVAILABILITY),
-                ...parsed.enrollmentAvailability,
-                onlineAvailableDays:
-                  Array.isArray(
-                    parsed.enrollmentAvailability.onlineAvailableDays
-                  ) && parsed.enrollmentAvailability.onlineAvailableDays.length > 0
-                    ? parsed.enrollmentAvailability.onlineAvailableDays
-                    : [1, 2, 3, 4, 5],
-              }
+            ? (() => {
+                const rawOnlineReason =
+                  parsed.enrollmentAvailability.onlineClosedReason || '';
+                const rawF2FReason =
+                  parsed.enrollmentAvailability.f2fClosedReason || '';
+                const cleanOnlineReason =
+                  !rawOnlineReason ||
+                  /coach\s+(is\s+on\s+vacation|on\s+vacation|nezil)/i.test(
+                    rawOnlineReason
+                  )
+                    ? DEFAULT_ENROLLMENT_AVAILABILITY.onlineClosedReason
+                    : rawOnlineReason;
+                const cleanF2FReason =
+                  !rawF2FReason ||
+                  /coach\s+(is\s+on\s+vacation|on\s+vacation|nezil)/i.test(
+                    rawF2FReason
+                  )
+                    ? DEFAULT_ENROLLMENT_AVAILABILITY.f2fClosedReason
+                    : rawF2FReason;
+                return {
+                  ...cloneData(DEFAULT_ENROLLMENT_AVAILABILITY),
+                  ...parsed.enrollmentAvailability,
+                  onlineClosedReason: cleanOnlineReason,
+                  f2fClosedReason: cleanF2FReason,
+                  onlineAvailableDays:
+                    Array.isArray(
+                      parsed.enrollmentAvailability.onlineAvailableDays
+                    ) &&
+                    parsed.enrollmentAvailability.onlineAvailableDays.length > 0
+                      ? parsed.enrollmentAvailability.onlineAvailableDays
+                      : [1, 2, 3, 4, 5],
+                };
+              })()
             : cloneData(DEFAULT_ENROLLMENT_AVAILABILITY),
           paymentSettings: parsed.paymentSettings
             ? {
@@ -972,18 +1152,33 @@ export function loadInitialSiteData(): SiteData {
               : cloneData(DEFAULT_DATA.gallery),
           merch:
             Array.isArray(parsed.merch) && parsed.merch.length
-              ? parsed.merch.map((m) => {
-                  const defaultMatch = DEFAULT_MERCH.find(
-                    (d) => d.id === m.id
-                  );
-                  return {
-                    ...m,
-                    imageDataUrl:
-                      m.imageDataUrl ||
-                      defaultMatch?.imageDataUrl ||
-                      './assets/defaults/merch_apparel.jpg',
-                  };
-                })
+              ? (() => {
+                  const defaultPaths = new Set([
+                    './assets/defaults/merch_classic_tee.jpg',
+                    './assets/defaults/merch_apparel.jpg',
+                    './assets/defaults/merch_tournament_polo.jpg',
+                  ]);
+                  const isUnmodifiedLegacyTriple =
+                    parsed.merch.length === 3 &&
+                    parsed.merch.every(
+                      (m) =>
+                        ['m1', 'm2', 'm3'].includes(m.id) &&
+                        (!m.imageDataUrl || defaultPaths.has(m.imageDataUrl))
+                    );
+                  if (isUnmodifiedLegacyTriple) {
+                    return cloneData(DEFAULT_MERCH);
+                  }
+                  return parsed.merch.map((m) => {
+                    const defaultMatch = DEFAULT_MERCH.find(
+                      (d) => d.id === m.id
+                    );
+                    return {
+                      ...m,
+                      imageDataUrl:
+                        m.imageDataUrl || defaultMatch?.imageDataUrl || '',
+                    };
+                  });
+                })()
               : cloneData(DEFAULT_DATA.merch),
         });
       }
@@ -1051,6 +1246,74 @@ export function getTodayManilaStr(): string {
     month: '2-digit',
     day: '2-digit',
   }).format(new Date());
+}
+
+export function computeAgeFromBirthdate(
+  ymd?: string,
+  refYmd: string = getTodayManilaStr()
+): string {
+  if (!ymd) return '';
+  const parts = ymd.split('-').map(Number);
+  const refParts = refYmd.split('-').map(Number);
+  if (
+    parts.length !== 3 ||
+    refParts.length !== 3 ||
+    parts.some((n) => Number.isNaN(n)) ||
+    refParts.some((n) => Number.isNaN(n))
+  ) {
+    return '';
+  }
+  const [by, bm, bd] = parts;
+  const [ry, rm, rd] = refParts;
+  let age = ry - by;
+  if (rm < bm || (rm === bm && rd < bd)) {
+    age -= 1;
+  }
+  if (age < 0 || age > 120) return '';
+  return String(age);
+}
+
+export function formatBirthdateDisplay(ymd?: string): string {
+  if (!ymd) return '';
+  const parts = ymd.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return '';
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
+/** Strips every non-digit character (for local PH mobile numbers & pure numeric fields). */
+export function sanitizeDigitsOnly(value: string): string {
+  return value.replace(/\D/g, '');
+}
+
+/** Allows digits and at most one leading '+' (for international WhatsApp numbers). Rejects all letters. */
+export function sanitizePhoneInput(value: string): string {
+  const trimmed = value.replace(/[^\d+]/g, '');
+  if (!trimmed) return '';
+  const hasLeadingPlus = trimmed.startsWith('+');
+  const digits = trimmed.replace(/\+/g, '');
+  return hasLeadingPlus ? `+${digits}` : digits;
+}
+
+/** Returns the primary student profile plus any linked children under the same parent account. */
+export function getAccountLearners(
+  account: EnrolleeAccount | null | undefined
+): LinkedStudentProfile[] {
+  if (!account) return [];
+  const primary: LinkedStudentProfile = {
+    id: account.id,
+    fullName: account.fullName,
+    birthdate: account.birthdate || '',
+    level: account.level || 'Zero Knowledge',
+    createdAt: account.createdAt,
+  };
+  const extra = Array.isArray(account.students) ? account.students : [];
+  return [primary, ...extra];
 }
 
 export function buildActionLinks(

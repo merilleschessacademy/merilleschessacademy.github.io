@@ -2,6 +2,7 @@ import React from 'react';
 import type { ClassProgram, OnlineSlot, RouteId } from '../types';
 import {
   formatApproxUsdFromPhp,
+  formatF2FSlotsLabel,
   getStatusPillClasses,
 } from '../data/defaultSiteData';
 
@@ -11,6 +12,12 @@ interface ClassCardProps {
   isElitePage?: boolean;
   isEnrollmentPaused?: boolean;
   compact?: boolean;
+  f2fSlotInfo?: {
+    max: number;
+    taken: number;
+    remaining: number;
+    hasSchedule: boolean;
+  };
   onNavigate: (route: RouteId) => void;
   onEnrollClick?: () => void;
 }
@@ -20,6 +27,7 @@ export const ClassCard: React.FC<ClassCardProps> = ({
   isElitePage = false,
   isEnrollmentPaused = false,
   compact = false,
+  f2fSlotInfo,
   onNavigate,
   onEnrollClick,
 }) => {
@@ -157,6 +165,53 @@ export const ClassCard: React.FC<ClassCardProps> = ({
           </span>
           <strong className="text-right">{cls.venue}</strong>
         </li>
+        {f2fSlotInfo &&
+          f2fSlotInfo.hasSchedule &&
+          !cls.isOnlineCalendar &&
+          !isEnrollmentPaused && (
+            <li
+              className={`border-b border-[var(--border)] ${
+                compact ? 'py-1.5 text-[0.76rem]' : 'py-2 text-[0.84rem]'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="shrink-0 text-[var(--text-muted)]">
+                  Available Slots
+                </span>
+                <strong
+                  className={`text-right ${
+                    f2fSlotInfo.remaining === 0
+                      ? 'text-[var(--red)]'
+                      : f2fSlotInfo.remaining <= 4
+                        ? 'text-[var(--amber)]'
+                        : 'text-[var(--green)]'
+                  }`}
+                >
+                  {formatF2FSlotsLabel(f2fSlotInfo.remaining, f2fSlotInfo.max)}
+                </strong>
+              </div>
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-alt)]">
+                <div
+                  className={`h-full rounded-full transition-all ${
+                    f2fSlotInfo.remaining === 0
+                      ? 'bg-[var(--red)]'
+                      : f2fSlotInfo.remaining <= 4
+                        ? 'bg-[var(--amber)]'
+                        : 'bg-[var(--green)]'
+                  }`}
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      Math.round(
+                        (f2fSlotInfo.remaining / Math.max(1, f2fSlotInfo.max)) *
+                          100
+                      )
+                    )}%`,
+                  }}
+                />
+              </div>
+            </li>
+          )}
       </ul>
 
       {(() => {

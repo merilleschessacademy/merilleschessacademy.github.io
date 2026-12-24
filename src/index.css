@@ -186,7 +186,7 @@ body {
   border-color: transparent;
 }
 
-@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+@media (max-width: 1199px), (hover: none) and (pointer: coarse) {
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
   textarea,
   select,
@@ -238,4 +238,5 @@ textarea {
   gap: 1.25rem;
   width: max-content;
 }
+
 

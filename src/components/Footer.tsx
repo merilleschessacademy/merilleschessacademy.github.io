@@ -138,14 +138,14 @@ export const Footer: React.FC<FooterProps> = ({
 
           <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 pt-5">
             <p className="m-0">{contact.copyright}</p>
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.82rem]">
+            <div className="flex w-full items-center justify-between gap-2 md:w-auto md:justify-end md:gap-5">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.78rem] sm:gap-x-4 sm:text-[0.82rem]">
                 {POLICY_ORDER.map((key) => (
                   <button
                     key={key}
                     type="button"
                     onClick={() => setActivePolicy(key)}
-                    className="cursor-pointer bg-transparent p-0 font-medium text-[var(--text-muted)] transition hover:text-[var(--gold-light)] hover:underline"
+                    className="cursor-pointer whitespace-nowrap bg-transparent p-0 font-medium text-[var(--text-muted)] transition hover:text-[var(--gold-light)] hover:underline"
                   >
                     {POLICY_DOCUMENTS[key].label}
                   </button>
@@ -158,7 +158,7 @@ export const Footer: React.FC<FooterProps> = ({
                   onNavigate('admin');
                 }}
                 aria-label="Admin Access"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-transparent text-[var(--text-muted)] opacity-20 transition hover:opacity-65"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-transparent text-[var(--text-muted)] opacity-20 transition hover:opacity-65"
               >
                 <Lock className="h-3.5 w-3.5" />
               </a>

@@ -3,9 +3,11 @@ import { Check, Compass, Trophy } from 'lucide-react';
 import type {
   ClassProgram,
   EnrollmentAvailability,
+  F2FScheduleData,
   OnlineSlot,
   RouteId,
 } from '../types';
+import { getF2FTrackSlotInfo } from '../data/defaultSiteData';
 import { ClassCard } from './ClassCard';
 import {
   LevelAssessmentModal,
@@ -15,6 +17,7 @@ import {
 interface ProgramsPageProps {
   classes: ClassProgram[];
   onlineSlots: OnlineSlot[];
+  f2fSchedule?: F2FScheduleData;
   enrollmentAvailability?: EnrollmentAvailability;
   onNavigate: (route: RouteId) => void;
   onEnrollSelect?: (tab: 'online' | 'f2f', track?: TrackKey) => void;
@@ -25,16 +28,19 @@ type TrackKey = 'beginner' | 'advanced' | 'elite';
 export const ProgramsPage: React.FC<ProgramsPageProps> = ({
   classes,
   onlineSlots,
+  f2fSchedule,
   enrollmentAvailability,
   onNavigate,
   onEnrollSelect,
 }) => {
   const [activeTrack, setActiveTrack] = useState<TrackKey>('beginner');
+  const [mobileProgramTab, setMobileProgramTab] = useState<'online' | 'f2f'>('online');
   const [assessmentOpen, setAssessmentOpen] = useState(false);
   const f2fSectionRef = useRef<HTMLDivElement>(null);
 
   const handleAssessmentSelectTrack = (track: AssessmentTrackKey) => {
     setActiveTrack(track);
+    setMobileProgramTab('f2f');
     window.setTimeout(() => {
       f2fSectionRef.current?.scrollIntoView({
         behavior: 'smooth',
@@ -135,9 +141,47 @@ export const ProgramsPage: React.FC<ProgramsPageProps> = ({
           </button>
         </div>
 
+        {/* Mobile-only side-by-side switcher for Online 1-on-1 Coaching vs Face-to-Face Classes */}
+        <div
+          className="mb-4 grid grid-cols-2 gap-1.5 rounded-xl border border-[var(--border-gold)] bg-[var(--bg-alt)] p-1.5 lg:hidden"
+          role="tablist"
+          aria-label="Program Type"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileProgramTab === 'online'}
+            onClick={() => setMobileProgramTab('online')}
+            className={`cursor-pointer rounded-lg px-2.5 py-2.5 text-center text-[0.78rem] font-bold leading-tight transition ${
+              mobileProgramTab === 'online'
+                ? 'mca-btn-primary'
+                : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+            }`}
+          >
+            Online 1-on-1 Coaching
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileProgramTab === 'f2f'}
+            onClick={() => setMobileProgramTab('f2f')}
+            className={`cursor-pointer rounded-lg px-2.5 py-2.5 text-center text-[0.78rem] font-bold leading-tight transition ${
+              mobileProgramTab === 'f2f'
+                ? 'mca-btn-primary'
+                : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+            }`}
+          >
+            Face-to-Face Classes
+          </button>
+        </div>
+
         <div className="grid grid-cols-1 gap-x-6 gap-y-3 lg:grid-cols-2">
           {/* Header Row — Online Coaching */}
-          <div className="order-1 flex min-h-[40px] flex-wrap items-center justify-between gap-2 lg:order-1">
+          <div
+            className={`${
+              mobileProgramTab === 'online' ? 'flex' : 'hidden'
+            } min-h-[40px] flex-wrap items-center justify-between gap-2 lg:order-1 lg:flex`}
+          >
             <span className="inline-block whitespace-nowrap text-[0.72rem] font-bold uppercase tracking-[0.08em] text-[var(--gold-light)] xl:text-[0.76rem]">
               Online · 1-on-1 Coaching
             </span>
@@ -146,7 +190,9 @@ export const ProgramsPage: React.FC<ProgramsPageProps> = ({
           {/* Header Row — Face-to-Face with Level Switcher */}
           <div
             ref={f2fSectionRef}
-            className="order-3 mt-5 flex min-h-[40px] scroll-mt-24 flex-wrap items-center justify-between gap-2 lg:order-2 lg:mt-0 lg:flex-nowrap"
+            className={`${
+              mobileProgramTab === 'f2f' ? 'flex' : 'hidden'
+            } min-h-[40px] w-full min-w-0 scroll-mt-24 flex-col items-start gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between lg:order-2 lg:flex lg:flex-nowrap`}
           >
             <div className="flex shrink-0 items-center gap-2">
               <span className="inline-block whitespace-nowrap text-[0.7rem] font-bold uppercase tracking-[0.06em] text-[var(--gold-light)] xl:text-[0.74rem]">
@@ -155,7 +201,7 @@ export const ProgramsPage: React.FC<ProgramsPageProps> = ({
               </span>
             </div>
             <div
-              className="flex shrink-0 flex-nowrap gap-0.5 rounded-xl border border-[var(--border)] bg-[var(--bg-alt)] p-1 xl:gap-1"
+              className="grid w-full min-w-0 grid-cols-[minmax(0,1.25fr)_minmax(0,1.25fr)_minmax(0,0.62fr)] gap-1 rounded-xl border border-[var(--border)] bg-[var(--bg-alt)] p-1 sm:flex sm:w-auto sm:shrink-0 sm:flex-nowrap sm:gap-0.5 xl:gap-1"
               role="tablist"
               aria-label="Face-to-Face Track Selector"
             >
@@ -168,7 +214,7 @@ export const ProgramsPage: React.FC<ProgramsPageProps> = ({
                     role="tab"
                     aria-selected={active}
                     onClick={() => setActiveTrack(btn.key)}
-                    className={`cursor-pointer whitespace-nowrap rounded-lg px-2 py-1.5 text-[0.68rem] font-bold transition xl:px-2.5 xl:text-[0.72rem] ${
+                    className={`min-w-0 cursor-pointer rounded-lg px-1.5 py-1.5 text-center text-[0.62rem] font-bold leading-[1.15] transition sm:whitespace-nowrap sm:px-2 sm:text-[0.68rem] xl:px-2.5 xl:text-[0.72rem] ${
                       active
                         ? 'mca-btn-primary'
                         : 'text-[var(--text-muted)] hover:text-[var(--text)]'
@@ -182,7 +228,11 @@ export const ProgramsPage: React.FC<ProgramsPageProps> = ({
           </div>
 
           {/* Card Row — Online Coaching */}
-          <div className="order-2 flex flex-col lg:order-3">
+          <div
+            className={`${
+              mobileProgramTab === 'online' ? 'flex' : 'hidden'
+            } flex-col lg:order-3 lg:flex`}
+          >
             {onlineClass && (
               <div className="flex flex-1 flex-col">
                 <ClassCard
@@ -199,7 +249,11 @@ export const ProgramsPage: React.FC<ProgramsPageProps> = ({
           </div>
 
           {/* Card Row — Face-to-Face */}
-          <div className="order-4 flex flex-col lg:order-4">
+          <div
+            className={`${
+              mobileProgramTab === 'f2f' ? 'flex' : 'hidden'
+            } flex-col lg:order-4 lg:flex`}
+          >
             {selectedF2FClass && (
               <div className="flex flex-1 flex-col">
                 <ClassCard
@@ -207,6 +261,7 @@ export const ProgramsPage: React.FC<ProgramsPageProps> = ({
                   onlineSlots={onlineSlots}
                   isElitePage={activeTrack === 'elite'}
                   isEnrollmentPaused={enrollmentAvailability?.f2fOpen === false}
+                  f2fSlotInfo={getF2FTrackSlotInfo(f2fSchedule, activeTrack)}
                   onNavigate={onNavigate}
                   onEnrollClick={
                     onEnrollSelect
@@ -223,7 +278,11 @@ export const ProgramsPage: React.FC<ProgramsPageProps> = ({
         <div className="mca-card-shadow mt-8 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
           <div className="grid grid-cols-1 divide-y divide-[var(--border)] lg:grid-cols-2 lg:divide-x lg:divide-y-0">
             {/* Online 1-on-1 Inclusions */}
-            <div className="p-5 sm:p-6">
+            <div
+              className={`${
+                mobileProgramTab === 'online' ? 'block' : 'hidden'
+              } p-5 sm:p-6 lg:block`}
+            >
               <span className="mb-1 inline-block text-[0.7rem] font-bold uppercase tracking-[0.08em] text-[var(--gold-light)]">
                 What&apos;s Included · Online 1-on-1
               </span>
@@ -250,7 +309,11 @@ export const ProgramsPage: React.FC<ProgramsPageProps> = ({
             </div>
 
             {/* Face-to-Face Inclusions */}
-            <div className="p-5 sm:p-6">
+            <div
+              className={`${
+                mobileProgramTab === 'f2f' ? 'block' : 'hidden'
+              } p-5 sm:p-6 lg:block`}
+            >
               <span className="mb-1 inline-block text-[0.7rem] font-bold uppercase tracking-[0.08em] text-[var(--gold-light)]">
                 What&apos;s Included · Face-to-Face Classes
               </span>

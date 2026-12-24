@@ -77,18 +77,18 @@ export const HomePage: React.FC<HomePageProps> = ({
               </span>
             </div>
 
-            <div className="flex flex-wrap gap-3">
+            <div className="grid w-full grid-cols-2 gap-2.5 sm:flex sm:w-auto sm:flex-wrap sm:gap-3">
               <button
                 type="button"
                 onClick={() => onNavigate('book-online')}
-                className="mca-btn-primary inline-flex cursor-pointer items-center justify-center rounded-[10px] px-6 py-3.5 text-[0.96rem] font-bold transition hover:-translate-y-px hover:brightness-105"
+                className="mca-btn-primary inline-flex cursor-pointer items-center justify-center rounded-[10px] px-3 py-3 text-center text-[0.8rem] font-bold leading-tight transition hover:-translate-y-px hover:brightness-105 sm:px-6 sm:py-3.5 sm:text-[0.96rem]"
               >
                 Book Online 1-on-1
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate('programs')}
-                className="mca-btn-secondary inline-flex cursor-pointer items-center justify-center rounded-[10px] px-6 py-3.5 text-[0.96rem] font-bold transition hover:-translate-y-px hover:brightness-105"
+                className="mca-btn-secondary inline-flex cursor-pointer items-center justify-center rounded-[10px] px-3 py-3 text-center text-[0.8rem] font-bold leading-tight transition hover:-translate-y-px hover:brightness-105 sm:px-6 sm:py-3.5 sm:text-[0.96rem]"
               >
                 View Programs &amp; Rates
               </button>

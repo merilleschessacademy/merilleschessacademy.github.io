@@ -3,8 +3,11 @@ import {
   Award,
   MessageSquare,
   Monitor,
+  Plus,
   ReceiptText,
   ShoppingBag,
+  Trash2,
+  UserPlus,
   Users,
 } from 'lucide-react';
 import type {
@@ -17,11 +20,17 @@ import type {
   TransactionType,
 } from '../types';
 import {
+  computeAgeFromBirthdate,
   doesTransactionBelongToStudent,
+  formatBirthdateDisplay,
   formatTransactionDate,
+  getAccountLearners,
+  getTodayManilaStr,
   getTransactionStatusClasses,
   getTransactionTypeLabel,
   isTransactionPrevious,
+  sanitizeDigitsOnly,
+  sanitizePhoneInput,
 } from '../data/defaultSiteData';
 
 interface StudentPortalPageProps {
@@ -37,7 +46,31 @@ interface StudentPortalPageProps {
     pass: string;
     mobile: string;
     whatsapp: string;
+    facebookUrl?: string;
+    birthdate: string;
+    level: string;
   }) => { ok: boolean; error?: string };
+  onUpdateProfile?: (
+    studentId: string,
+    patch: {
+      fullName: string;
+      mobile: string;
+      whatsapp: string;
+      facebookUrl?: string;
+      birthdate: string;
+      level: string;
+    }
+  ) => { ok: boolean; error?: string };
+  onAddChild?: (
+    accountId: string,
+    child: { fullName: string; birthdate: string; level: string }
+  ) => { ok: boolean; error?: string };
+  onUpdateChild?: (
+    accountId: string,
+    childId: string,
+    patch: { fullName: string; birthdate: string; level: string }
+  ) => { ok: boolean; error?: string };
+  onDeleteChild?: (accountId: string, childId: string) => void;
   onLogout: () => void;
   onNavigate: (route: RouteId) => void;
 }
@@ -50,19 +83,169 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
   inquiries = [],
   onLogin,
   onRegister,
+  onUpdateProfile,
+  onAddChild,
+  onUpdateChild,
+  onDeleteChild,
   onLogout,
   onNavigate,
 }) => {
+  const todayManilaStr = useMemo(() => getTodayManilaStr(), []);
   const [mode, setMode] = useState<'signin' | 'register'>('signin');
   const [email, setEmail] = useState('');
   const [pass, setPass] = useState('');
   const [confirmPass, setConfirmPass] = useState('');
   const [fullName, setFullName] = useState('');
+  const [birthdate, setBirthdate] = useState('');
+  const [level, setLevel] = useState('Zero Knowledge');
   const [mobile, setMobile] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
+  const [facebookUrl, setFacebookUrl] = useState('');
   const [feedback, setFeedback] = useState('');
   const [isError, setIsError] = useState(false);
   const [txFilter, setTxFilter] = useState<'all' | TransactionType>('all');
+  const [learnerFilter, setLearnerFilter] = useState<string>('all');
+
+  // Edit profile state (for My Account)
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editBirthdate, setEditBirthdate] = useState('');
+  const [editLevel, setEditLevel] = useState('Zero Knowledge');
+  const [editMobile, setEditMobile] = useState('');
+  const [editWhatsapp, setEditWhatsapp] = useState('');
+  const [editFacebookUrl, setEditFacebookUrl] = useState('');
+  const [profileFeedback, setProfileFeedback] = useState('');
+  const [profileError, setProfileError] = useState(false);
+
+  // Linked children / family learners state
+  const [showAddChild, setShowAddChild] = useState(false);
+  const [childName, setChildName] = useState('');
+  const [childBirthdate, setChildBirthdate] = useState('');
+  const [childLevel, setChildLevel] = useState('Zero Knowledge');
+  const [editingChildId, setEditingChildId] = useState<string | null>(null);
+  const [confirmDeleteChildId, setConfirmDeleteChildId] = useState<string | null>(null);
+  const [childFeedback, setChildFeedback] = useState('');
+  const [childError, setChildError] = useState(false);
+
+  const computedRegAge = useMemo(
+    () => computeAgeFromBirthdate(birthdate, todayManilaStr),
+    [birthdate, todayManilaStr]
+  );
+
+  const computedEditAge = useMemo(
+    () => computeAgeFromBirthdate(editBirthdate, todayManilaStr),
+    [editBirthdate, todayManilaStr]
+  );
+
+  const computedChildAge = useMemo(
+    () => computeAgeFromBirthdate(childBirthdate, todayManilaStr),
+    [childBirthdate, todayManilaStr]
+  );
+
+  const accountLearners = useMemo(
+    () => getAccountLearners(currentStudent),
+    [currentStudent]
+  );
+
+  const startEditingProfile = () => {
+    if (!currentStudent) return;
+    setEditName(currentStudent.fullName || '');
+    setEditBirthdate(currentStudent.birthdate || '');
+    setEditLevel(currentStudent.level || 'Zero Knowledge');
+    setEditMobile(sanitizeDigitsOnly(currentStudent.mobile || ''));
+    setEditWhatsapp(sanitizePhoneInput(currentStudent.whatsapp || ''));
+    setEditFacebookUrl(currentStudent.facebookUrl || '');
+    setProfileFeedback('');
+    setProfileError(false);
+    setEditingProfile(true);
+  };
+
+  const handleSaveProfile = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentStudent || !onUpdateProfile) return;
+    const cleanBirthdate = editBirthdate.trim();
+    const age = computeAgeFromBirthdate(cleanBirthdate, todayManilaStr);
+    if (!cleanBirthdate || !age) {
+      setProfileError(true);
+      setProfileFeedback('Please enter a valid birthdate.');
+      return;
+    }
+    const cleanMobile = sanitizeDigitsOnly(editMobile);
+    const cleanWa = sanitizePhoneInput(editWhatsapp);
+    if (!cleanMobile && !cleanWa) {
+      setProfileError(true);
+      setProfileFeedback(
+        'Please enter a Local Mobile (PH) number, WhatsApp (International) number, or both.'
+      );
+      return;
+    }
+    const res = onUpdateProfile(currentStudent.id, {
+      fullName: editName.trim(),
+      mobile: cleanMobile,
+      whatsapp: cleanWa,
+      facebookUrl: editFacebookUrl.trim(),
+      birthdate: cleanBirthdate,
+      level: editLevel,
+    });
+    if (res.ok) {
+      setProfileError(false);
+      setProfileFeedback(
+        'Profile updated! Your details will now auto-fill on enrollment.'
+      );
+      setEditingProfile(false);
+    } else {
+      setProfileError(true);
+      setProfileFeedback(res.error || 'Could not update profile.');
+    }
+  };
+
+  const resetChildForm = () => {
+    setChildName('');
+    setChildBirthdate('');
+    setChildLevel('Zero Knowledge');
+    setEditingChildId(null);
+    setShowAddChild(false);
+  };
+
+  const handleSaveChild = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentStudent) return;
+    const cleanBirthdate = childBirthdate.trim();
+    const age = computeAgeFromBirthdate(cleanBirthdate, todayManilaStr);
+    if (!childName.trim()) {
+      setChildError(true);
+      setChildFeedback('Please enter the student / child full name.');
+      return;
+    }
+    if (!cleanBirthdate || !age) {
+      setChildError(true);
+      setChildFeedback('Please enter a valid birthdate.');
+      return;
+    }
+    const res = editingChildId
+      ? onUpdateChild?.(currentStudent.id, editingChildId, {
+          fullName: childName.trim(),
+          birthdate: cleanBirthdate,
+          level: childLevel,
+        })
+      : onAddChild?.(currentStudent.id, {
+          fullName: childName.trim(),
+          birthdate: cleanBirthdate,
+          level: childLevel,
+        });
+    if (res && !res.ok) {
+      setChildError(true);
+      setChildFeedback(res.error || 'Could not save child profile.');
+      return;
+    }
+    setChildError(false);
+    setChildFeedback(
+      editingChildId
+        ? `Updated profile for ${childName.trim()}.`
+        : `Added ${childName.trim()} under your account! You can now select them separately when enrolling.`
+    );
+    resetChildForm();
+  };
 
   const handleSignIn = (e: React.FormEvent) => {
     e.preventDefault();
@@ -80,6 +263,22 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
 
   const handleRegister = (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanBirthdate = birthdate.trim();
+    const age = computeAgeFromBirthdate(cleanBirthdate, todayManilaStr);
+    if (!cleanBirthdate || !age) {
+      setIsError(true);
+      setFeedback('Please enter a valid birthdate.');
+      return;
+    }
+    const cleanMobile = sanitizeDigitsOnly(mobile);
+    const cleanWa = sanitizePhoneInput(whatsapp);
+    if (!cleanMobile && !cleanWa) {
+      setIsError(true);
+      setFeedback(
+        'Please enter a Local Mobile (PH) number, WhatsApp (International) number, or both.'
+      );
+      return;
+    }
     if (pass !== confirmPass) {
       setIsError(true);
       setFeedback('Passwords do not match. Please re-enter the same password.');
@@ -89,18 +288,24 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
       fullName: fullName.trim(),
       email: email.trim(),
       pass,
-      mobile: mobile.trim(),
-      whatsapp: whatsapp.trim(),
+      mobile: cleanMobile,
+      whatsapp: cleanWa,
+      facebookUrl: facebookUrl.trim(),
+      birthdate: cleanBirthdate,
+      level,
     });
     if (res.ok) {
       setFeedback('');
       setIsError(false);
       setFullName('');
+      setBirthdate('');
+      setLevel('Zero Knowledge');
       setEmail('');
       setPass('');
       setConfirmPass('');
       setMobile('');
       setWhatsapp('');
+      setFacebookUrl('');
     } else {
       setIsError(true);
       setFeedback(res.error || 'Unable to create account.');
@@ -136,10 +341,29 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
     [studentTransactions]
   );
 
+  const studentNamesInTx = useMemo(() => {
+    const names = new Set<string>();
+    accountLearners.forEach((l) => {
+      if (l.fullName.trim()) names.add(l.fullName.trim());
+    });
+    studentTransactions.forEach((tx) => {
+      if (tx.studentName.trim()) names.add(tx.studentName.trim());
+    });
+    return Array.from(names);
+  }, [accountLearners, studentTransactions]);
+
   const filteredTransactions = useMemo(() => {
-    if (txFilter === 'all') return studentTransactions;
-    return studentTransactions.filter((tx) => tx.type === txFilter);
-  }, [studentTransactions, txFilter]);
+    return studentTransactions.filter((tx) => {
+      if (txFilter !== 'all' && tx.type !== txFilter) return false;
+      if (learnerFilter !== 'all') {
+        const matchName =
+          tx.studentName.trim().toLowerCase() ===
+          learnerFilter.trim().toLowerCase();
+        if (!matchName) return false;
+      }
+      return true;
+    });
+  }, [studentTransactions, txFilter, learnerFilter]);
 
   const presentTransactions = useMemo(
     () => filteredTransactions.filter((tx) => !isTransactionPrevious(tx.status)),
@@ -235,6 +459,11 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
               Matched by contact
             </span>
           )}
+          {tx.studentName && (
+            <span className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[0.68rem] font-semibold text-[var(--text)]">
+              Student: {tx.studentName}
+            </span>
+          )}
         </div>
         <h4 className="m-0 text-[1rem] font-extrabold tracking-[-0.015em]">
           {tx.title}
@@ -276,8 +505,8 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
           </h1>
           <p className="mx-auto my-0 max-w-[64ch] text-[var(--text-muted)]">
             {currentStudent
-              ? 'Track your present and previous enrollments and merchandise orders with MCA.'
-              : 'Sign in or create an account to track your enrollments, merchandise orders, and transactions.'}
+              ? 'Manage your saved student details and track your enrollments and merchandise orders with MCA.'
+              : 'Sign in or create an account once with your student details — they auto-fill every time you enroll.'}
           </p>
         </div>
       </div>
@@ -366,24 +595,85 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                     htmlFor="studentRegName"
                     className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
                   >
-                    Student Name
+                    Student Full Name
                   </label>
                   <input
                     id="studentRegName"
                     type="text"
                     className="mca-input"
                     required
-                    placeholder="Student Name"
+                    placeholder="Full Name"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                   />
+                </div>
+                <div className="grid grid-cols-[1.45fr_0.55fr] gap-3 sm:grid-cols-[1.5fr_0.65fr]">
+                  <div className="mb-3.5">
+                    <label
+                      htmlFor="studentRegBirthdate"
+                      className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
+                    >
+                      Birthdate
+                    </label>
+                    <input
+                      id="studentRegBirthdate"
+                      type="date"
+                      max={todayManilaStr}
+                      className="mca-input"
+                      required
+                      value={birthdate}
+                      onChange={(e) => setBirthdate(e.target.value)}
+                    />
+                  </div>
+                  <div className="mb-3.5">
+                    <label
+                      htmlFor="studentRegAge"
+                      className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
+                    >
+                      Age
+                    </label>
+                    <input
+                      id="studentRegAge"
+                      type="text"
+                      readOnly
+                      className="mca-input cursor-default text-center font-bold opacity-85"
+                      placeholder="Auto"
+                      value={computedRegAge}
+                    />
+                  </div>
+                </div>
+                <div className="mb-3.5">
+                  <label
+                    htmlFor="studentRegLevel"
+                    className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
+                  >
+                    Chess Level{' '}
+                    <span className="text-[0.72rem] font-normal">
+                      (can be updated anytime when enrolling)
+                    </span>
+                  </label>
+                  <select
+                    id="studentRegLevel"
+                    className="mca-input"
+                    required
+                    value={level}
+                    onChange={(e) => setLevel(e.target.value)}
+                  >
+                    <option value="Zero Knowledge">Zero Knowledge</option>
+                    <option value="Beginner">Beginner</option>
+                    <option value="Intermediate">Intermediate</option>
+                    <option value="Advanced">Advanced</option>
+                  </select>
                 </div>
                 <div className="mb-3.5">
                   <label
                     htmlFor="studentRegEmail"
                     className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
                   >
-                    Email Address
+                    Email Address{' '}
+                    <span className="text-[0.72rem] font-normal">
+                      (parents can add multiple children after sign-in)
+                    </span>
                   </label>
                   <input
                     id="studentRegEmail"
@@ -395,22 +685,33 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                     onChange={(e) => setEmail(e.target.value)}
                   />
                 </div>
+                <p className="mb-2 mt-1 text-[0.74rem] text-[var(--text-muted)]">
+                  Enter your <strong>Local Mobile (PH)</strong>,{' '}
+                  <strong>WhatsApp (International)</strong>, or both (numbers
+                  only).
+                </p>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div className="mb-3.5">
                     <label
                       htmlFor="studentRegMobile"
                       className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
                     >
-                      Mobile Number
+                      Mobile Number{' '}
+                      <span className="text-[0.72rem] font-bold text-[var(--gold-light)]">
+                        (Local / PH)
+                      </span>
                     </label>
                     <input
                       id="studentRegMobile"
-                      type="text"
+                      type="tel"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
                       className="mca-input"
-                      required
-                      placeholder="0912..."
+                      placeholder="09171234567"
                       value={mobile}
-                      onChange={(e) => setMobile(e.target.value)}
+                      onChange={(e) =>
+                        setMobile(sanitizeDigitsOnly(e.target.value))
+                      }
                     />
                   </div>
                   <div className="mb-3.5">
@@ -418,18 +719,42 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                       htmlFor="studentRegWhatsapp"
                       className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
                     >
-                      WhatsApp Number
+                      WhatsApp Number{' '}
+                      <span className="text-[0.72rem] font-bold text-[var(--gold-light)]">
+                        (International)
+                      </span>
                     </label>
                     <input
                       id="studentRegWhatsapp"
-                      type="text"
+                      type="tel"
+                      inputMode="tel"
                       className="mca-input"
-                      required
-                      placeholder="+63 912..."
+                      placeholder="+12345678900"
                       value={whatsapp}
-                      onChange={(e) => setWhatsapp(e.target.value)}
+                      onChange={(e) =>
+                        setWhatsapp(sanitizePhoneInput(e.target.value))
+                      }
                     />
                   </div>
+                </div>
+                <div className="mb-3.5">
+                  <label
+                    htmlFor="studentRegFb"
+                    className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
+                  >
+                    Facebook Account / Link{' '}
+                    <span className="text-[0.72rem] font-normal">
+                      (optional · for Face-to-Face)
+                    </span>
+                  </label>
+                  <input
+                    id="studentRegFb"
+                    type="text"
+                    className="mca-input"
+                    placeholder="facebook.com/yourprofile or Messenger name"
+                    value={facebookUrl}
+                    onChange={(e) => setFacebookUrl(e.target.value)}
+                  />
                 </div>
                 <div className="mb-3.5">
                   <label
@@ -526,32 +851,273 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                   </div>
                 </div>
 
-                <ul className="mb-5 list-none border-t border-[var(--border)] p-0 text-[0.88rem]">
-                  <li className="flex justify-between border-b border-[var(--border)] py-2.5">
-                    <span className="text-[var(--text-muted)]">Mobile</span>
-                    <strong>
-                      {currentStudent.mobile || currentStudent.phone || '—'}
-                    </strong>
-                  </li>
-                  <li className="flex justify-between border-b border-[var(--border)] py-2.5">
-                    <span className="text-[var(--text-muted)]">WhatsApp</span>
-                    <strong>
-                      {currentStudent.whatsapp || currentStudent.phone || '—'}
-                    </strong>
-                  </li>
-                  <li className="flex justify-between border-b border-[var(--border)] py-2.5">
-                    <span className="text-[var(--text-muted)]">Member Since</span>
-                    <strong>{currentStudent.createdAt}</strong>
-                  </li>
-                </ul>
+                {!editingProfile ? (
+                  <>
+                    {!currentStudent.birthdate && (
+                      <div className="mb-4 rounded-xl border border-[rgba(251,191,36,0.4)] bg-[rgba(251,191,36,0.1)] px-3.5 py-2.5 text-[0.82rem] text-[var(--text)]">
+                        <strong className="text-[var(--amber)]">
+                          Action needed:
+                        </strong>{' '}
+                        Add your birthdate and chess level once so they
+                        auto-fill on your next Online or Face-to-Face
+                        enrollment.
+                      </div>
+                    )}
+                    <ul className="mb-4 list-none border-t border-[var(--border)] p-0 text-[0.88rem]">
+                      <li className="flex justify-between gap-3 border-b border-[var(--border)] py-2.5">
+                        <span className="text-[var(--text-muted)]">
+                          Birthdate &amp; Age
+                        </span>
+                        <strong className="text-right">
+                          {currentStudent.birthdate
+                            ? `${formatBirthdateDisplay(currentStudent.birthdate) || currentStudent.birthdate}${
+                                computeAgeFromBirthdate(
+                                  currentStudent.birthdate,
+                                  todayManilaStr
+                                )
+                                  ? ` (${computeAgeFromBirthdate(
+                                      currentStudent.birthdate,
+                                      todayManilaStr
+                                    )} yrs old)`
+                                  : ''
+                              }`
+                            : 'Not set yet'}
+                        </strong>
+                      </li>
+                      <li className="flex justify-between gap-3 border-b border-[var(--border)] py-2.5">
+                        <span className="text-[var(--text-muted)]">
+                          Chess Level
+                        </span>
+                        <strong>{currentStudent.level || 'Not set yet'}</strong>
+                      </li>
+                      <li className="flex justify-between gap-3 border-b border-[var(--border)] py-2.5">
+                        <span className="text-[var(--text-muted)]">
+                          Mobile (Local / PH)
+                        </span>
+                        <strong>{currentStudent.mobile || '—'}</strong>
+                      </li>
+                      <li className="flex justify-between gap-3 border-b border-[var(--border)] py-2.5">
+                        <span className="text-[var(--text-muted)]">
+                          WhatsApp (International)
+                        </span>
+                        <strong>{currentStudent.whatsapp || '—'}</strong>
+                      </li>
+                      <li className="flex justify-between gap-3 border-b border-[var(--border)] py-2.5">
+                        <span className="text-[var(--text-muted)]">
+                          Facebook
+                        </span>
+                        <strong className="max-w-[60%] truncate text-right">
+                          {currentStudent.facebookUrl || '—'}
+                        </strong>
+                      </li>
+                      <li className="flex justify-between gap-3 border-b border-[var(--border)] py-2.5">
+                        <span className="text-[var(--text-muted)]">
+                          Member Since
+                        </span>
+                        <strong>{currentStudent.createdAt}</strong>
+                      </li>
+                    </ul>
 
-                <button
-                  type="button"
-                  onClick={onLogout}
-                  className="mca-btn-danger w-full cursor-pointer rounded-[10px] px-4 py-2.5 text-[0.88rem] font-bold transition hover:brightness-105"
-                >
-                  Sign Out
-                </button>
+                    {profileFeedback && (
+                      <p
+                        className={`mb-3 mt-0 text-[0.82rem] font-semibold ${
+                          profileError
+                            ? 'text-[var(--red)]'
+                            : 'text-[var(--green)]'
+                        }`}
+                        role="status"
+                      >
+                        {profileFeedback}
+                      </p>
+                    )}
+
+                    <div className="flex gap-2.5">
+                      {onUpdateProfile && (
+                        <button
+                          type="button"
+                          onClick={startEditingProfile}
+                          className="mca-btn-secondary flex-1 cursor-pointer rounded-[10px] px-4 py-2.5 text-[0.86rem] font-bold transition hover:brightness-105"
+                        >
+                          Edit Profile
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={onLogout}
+                        className="mca-btn-danger flex-1 cursor-pointer rounded-[10px] px-4 py-2.5 text-[0.86rem] font-bold transition hover:brightness-105"
+                      >
+                        Sign Out
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <form
+                    onSubmit={handleSaveProfile}
+                    className="border-t border-[var(--border)] pt-4"
+                  >
+                    <div className="mb-3">
+                      <label
+                        htmlFor="editStuName"
+                        className="mb-1 block text-[0.8rem] font-semibold text-[var(--text-muted)]"
+                      >
+                        Student Full Name
+                      </label>
+                      <input
+                        id="editStuName"
+                        type="text"
+                        className="mca-input"
+                        required
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                      />
+                    </div>
+                    <div className="grid grid-cols-[1.45fr_0.55fr] gap-2.5">
+                      <div className="mb-3">
+                        <label
+                          htmlFor="editStuBirthdate"
+                          className="mb-1 block text-[0.8rem] font-semibold text-[var(--text-muted)]"
+                        >
+                          Birthdate
+                        </label>
+                        <input
+                          id="editStuBirthdate"
+                          type="date"
+                          max={todayManilaStr}
+                          className="mca-input"
+                          required
+                          value={editBirthdate}
+                          onChange={(e) => setEditBirthdate(e.target.value)}
+                        />
+                      </div>
+                      <div className="mb-3">
+                        <label
+                          htmlFor="editStuAge"
+                          className="mb-1 block text-[0.8rem] font-semibold text-[var(--text-muted)]"
+                        >
+                          Age
+                        </label>
+                        <input
+                          id="editStuAge"
+                          type="text"
+                          readOnly
+                          className="mca-input cursor-default text-center font-bold opacity-85"
+                          placeholder="Auto"
+                          value={computedEditAge}
+                        />
+                      </div>
+                    </div>
+                    <div className="mb-3">
+                      <label
+                        htmlFor="editStuLevel"
+                        className="mb-1 block text-[0.8rem] font-semibold text-[var(--text-muted)]"
+                      >
+                        Chess Level
+                      </label>
+                      <select
+                        id="editStuLevel"
+                        className="mca-input"
+                        required
+                        value={editLevel}
+                        onChange={(e) => setEditLevel(e.target.value)}
+                      >
+                        <option value="Zero Knowledge">Zero Knowledge</option>
+                        <option value="Beginner">Beginner</option>
+                        <option value="Intermediate">Intermediate</option>
+                        <option value="Advanced">Advanced</option>
+                      </select>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <div className="mb-3">
+                        <label
+                          htmlFor="editStuMobile"
+                          className="mb-1 block text-[0.8rem] font-semibold text-[var(--text-muted)]"
+                        >
+                          Mobile (Local / PH)
+                        </label>
+                        <input
+                          id="editStuMobile"
+                          type="tel"
+                          inputMode="numeric"
+                          pattern="[0-9]*"
+                          className="mca-input"
+                          placeholder="09171234567"
+                          value={editMobile}
+                          onChange={(e) =>
+                            setEditMobile(sanitizeDigitsOnly(e.target.value))
+                          }
+                        />
+                      </div>
+                      <div className="mb-3">
+                        <label
+                          htmlFor="editStuWhatsapp"
+                          className="mb-1 block text-[0.8rem] font-semibold text-[var(--text-muted)]"
+                        >
+                          WhatsApp (International)
+                        </label>
+                        <input
+                          id="editStuWhatsapp"
+                          type="tel"
+                          inputMode="tel"
+                          className="mca-input"
+                          placeholder="+12345678900"
+                          value={editWhatsapp}
+                          onChange={(e) =>
+                            setEditWhatsapp(sanitizePhoneInput(e.target.value))
+                          }
+                        />
+                      </div>
+                    </div>
+                    <div className="mb-3">
+                      <label
+                        htmlFor="editStuFb"
+                        className="mb-1 block text-[0.8rem] font-semibold text-[var(--text-muted)]"
+                      >
+                        Facebook Account / Link{' '}
+                        <span className="text-[0.7rem] font-normal">
+                          (optional)
+                        </span>
+                      </label>
+                      <input
+                        id="editStuFb"
+                        type="text"
+                        className="mca-input"
+                        placeholder="facebook.com/yourprofile or Messenger name"
+                        value={editFacebookUrl}
+                        onChange={(e) => setEditFacebookUrl(e.target.value)}
+                      />
+                    </div>
+                    {profileFeedback && (
+                      <p
+                        className={`mb-3 mt-0 text-[0.8rem] font-semibold ${
+                          profileError
+                            ? 'text-[var(--red)]'
+                            : 'text-[var(--green)]'
+                        }`}
+                        role="status"
+                      >
+                        {profileFeedback}
+                      </p>
+                    )}
+                    <div className="flex gap-2.5">
+                      <button
+                        type="submit"
+                        className="mca-btn-primary flex-1 cursor-pointer rounded-[10px] px-4 py-2.5 text-[0.86rem] font-bold"
+                      >
+                        Save Details
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingProfile(false);
+                          setProfileFeedback('');
+                        }}
+                        className="mca-btn-secondary cursor-pointer rounded-[10px] px-4 py-2.5 text-[0.86rem] font-bold"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                )}
               </div>
 
               <div className="mca-card-shadow rounded-2xl border border-[var(--border-gold)] bg-[var(--surface)] p-6">
@@ -592,6 +1158,249 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                 </div>
               </div>
             </div>
+
+            {/* Family / Multiple Children Under This Account */}
+            {onAddChild && (
+              <div className="mca-card-shadow rounded-2xl border border-[var(--border-gold)] bg-[var(--surface)] p-6">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <span className="mb-1 inline-flex items-center gap-1.5 text-[0.76rem] font-bold uppercase tracking-[0.1em] text-[var(--gold-light)]">
+                      <UserPlus className="h-3.5 w-3.5" />
+                      Family / Sibling Profiles
+                    </span>
+                    <h3 className="m-0 text-[1.2rem] font-extrabold tracking-[-0.02em]">
+                      Students Under This Account ({accountLearners.length})
+                    </h3>
+                    <p className="mb-0 mt-1 text-[0.84rem] text-[var(--text-muted)]">
+                      Parents using one email can add multiple children here.
+                      Each child gets their own separate enrollment and
+                      transaction record.
+                    </p>
+                  </div>
+                  {!showAddChild && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetChildForm();
+                        setChildFeedback('');
+                        setShowAddChild(true);
+                      }}
+                      className="mca-btn-primary inline-flex cursor-pointer items-center gap-1.5 rounded-[10px] px-4 py-2 text-[0.84rem] font-bold"
+                    >
+                      <Plus className="h-4 w-4" />
+                      Add Child / Student
+                    </button>
+                  )}
+                </div>
+
+                {childFeedback && (
+                  <p
+                    className={`mb-3 mt-0 rounded-lg border px-3 py-2 text-[0.82rem] font-semibold ${
+                      childError
+                        ? 'border-[rgba(248,113,113,0.35)] bg-[rgba(248,113,113,0.1)] text-[var(--red)]'
+                        : 'border-[rgba(52,211,153,0.35)] bg-[rgba(52,211,153,0.1)] text-[var(--green)]'
+                    }`}
+                    role="status"
+                  >
+                    {childFeedback}
+                  </p>
+                )}
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {accountLearners.map((learner, idx) => {
+                    const isPrimary = idx === 0;
+                    const learnerAge = computeAgeFromBirthdate(
+                      learner.birthdate,
+                      todayManilaStr
+                    );
+                    return (
+                      <div
+                        key={learner.id}
+                        className="flex flex-col justify-between gap-2.5 rounded-xl border border-[var(--border)] bg-[var(--bg-alt)] p-4"
+                      >
+                        <div>
+                          <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                            <strong className="text-[0.95rem]">
+                              {learner.fullName}
+                            </strong>
+                            {isPrimary && (
+                              <span className="rounded-full bg-[rgba(212,175,55,0.15)] px-2 py-0.5 text-[0.65rem] font-bold text-[var(--gold-light)]">
+                                Primary
+                              </span>
+                            )}
+                          </div>
+                          <p className="m-0 text-[0.78rem] text-[var(--text-muted)]">
+                            {learner.birthdate
+                              ? `${formatBirthdateDisplay(learner.birthdate) || learner.birthdate}${
+                                  learnerAge ? ` · ${learnerAge} yrs old` : ''
+                                }`
+                              : 'Birthdate not set'}
+                          </p>
+                          <p className="mb-0 mt-1 text-[0.78rem] text-[var(--text-muted)]">
+                            Level:{' '}
+                            <strong className="text-[var(--gold-light)]">
+                              {learner.level || 'Zero Knowledge'}
+                            </strong>
+                          </p>
+                        </div>
+                        {!isPrimary && (
+                          <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-2.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingChildId(learner.id);
+                                setChildName(learner.fullName);
+                                setChildBirthdate(learner.birthdate || '');
+                                setChildLevel(learner.level || 'Zero Knowledge');
+                                setChildFeedback('');
+                                setShowAddChild(true);
+                              }}
+                              className="cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[0.74rem] font-bold text-[var(--text)] hover:border-[var(--border-gold)]"
+                            >
+                              Edit
+                            </button>
+                            {confirmDeleteChildId === learner.id ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onDeleteChild?.(currentStudent.id, learner.id);
+                                    setConfirmDeleteChildId(null);
+                                    setChildError(false);
+                                    setChildFeedback(
+                                      `Removed ${learner.fullName} from your account.`
+                                    );
+                                  }}
+                                  className="mca-btn-danger cursor-pointer rounded-lg px-2.5 py-1 text-[0.74rem] font-bold"
+                                >
+                                  Confirm Remove
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteChildId(null)}
+                                  className="cursor-pointer rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[0.74rem] font-bold text-[var(--text-muted)]"
+                                >
+                                  Cancel
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteChildId(learner.id)}
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[rgba(248,113,113,0.3)] bg-[rgba(248,113,113,0.08)] px-2.5 py-1 text-[0.74rem] font-bold text-[var(--red)] hover:brightness-110"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                                Remove
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {showAddChild && (
+                  <form
+                    onSubmit={handleSaveChild}
+                    className="mt-4 rounded-xl border border-[var(--border-gold)] bg-[var(--bg-alt)] p-4"
+                  >
+                    <h4 className="mb-3 mt-0 text-[0.98rem] font-extrabold text-[var(--gold-light)]">
+                      {editingChildId
+                        ? 'Edit Child / Student Profile'
+                        : 'Add Another Child / Student'}
+                    </h4>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[1.3fr_1.1fr_0.5fr_1fr]">
+                      <div>
+                        <label
+                          htmlFor="childFullName"
+                          className="mb-1 block text-[0.78rem] font-semibold text-[var(--text-muted)]"
+                        >
+                          Full Name
+                        </label>
+                        <input
+                          id="childFullName"
+                          type="text"
+                          className="mca-input"
+                          required
+                          placeholder="Child's full name"
+                          value={childName}
+                          onChange={(e) => setChildName(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="childBirthdate"
+                          className="mb-1 block text-[0.78rem] font-semibold text-[var(--text-muted)]"
+                        >
+                          Birthdate
+                        </label>
+                        <input
+                          id="childBirthdate"
+                          type="date"
+                          max={todayManilaStr}
+                          className="mca-input"
+                          required
+                          value={childBirthdate}
+                          onChange={(e) => setChildBirthdate(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="childAge"
+                          className="mb-1 block text-[0.78rem] font-semibold text-[var(--text-muted)]"
+                        >
+                          Age
+                        </label>
+                        <input
+                          id="childAge"
+                          type="text"
+                          readOnly
+                          className="mca-input cursor-default text-center font-bold opacity-85"
+                          placeholder="Auto"
+                          value={computedChildAge}
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="childLevel"
+                          className="mb-1 block text-[0.78rem] font-semibold text-[var(--text-muted)]"
+                        >
+                          Chess Level
+                        </label>
+                        <select
+                          id="childLevel"
+                          className="mca-input"
+                          required
+                          value={childLevel}
+                          onChange={(e) => setChildLevel(e.target.value)}
+                        >
+                          <option value="Zero Knowledge">Zero Knowledge</option>
+                          <option value="Beginner">Beginner</option>
+                          <option value="Intermediate">Intermediate</option>
+                          <option value="Advanced">Advanced</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div className="mt-3.5 flex flex-wrap gap-2">
+                      <button
+                        type="submit"
+                        className="mca-btn-primary cursor-pointer rounded-[10px] px-4 py-2 text-[0.84rem] font-bold"
+                      >
+                        {editingChildId ? 'Save Changes' : 'Save Child Profile'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={resetChildForm}
+                        className="mca-btn-secondary cursor-pointer rounded-[10px] px-4 py-2 text-[0.84rem] font-bold"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            )}
 
             {/* My Transactions Section */}
             <div className="mca-card-shadow rounded-2xl border border-[var(--border-gold)] bg-[var(--surface)] p-6">
@@ -639,32 +1448,49 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                 </div>
               </div>
 
-              {/* Type Filters */}
-              <div className="mb-5 flex flex-wrap gap-2">
-                {(
-                  [
-                    { key: 'all', label: 'All' },
-                    { key: 'online', label: 'Online 1-on-1' },
-                    { key: 'f2f', label: 'Face-to-Face' },
-                    { key: 'merch', label: 'Merchandise' },
-                  ] as { key: 'all' | TransactionType; label: string }[]
-                ).map((pill) => {
-                  const active = txFilter === pill.key;
-                  return (
-                    <button
-                      key={pill.key}
-                      type="button"
-                      onClick={() => setTxFilter(pill.key)}
-                      className={`cursor-pointer rounded-lg px-3.5 py-1.5 text-[0.8rem] font-bold transition ${
-                        active
-                          ? 'mca-btn-primary'
-                          : 'border border-[var(--border)] bg-[var(--bg-alt)] text-[var(--text-muted)] hover:border-[var(--border-gold)] hover:text-[var(--text)]'
-                      }`}
-                    >
-                      {pill.label}
-                    </button>
-                  );
-                })}
+              {/* Type & Student Filters */}
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap gap-2">
+                  {(
+                    [
+                      { key: 'all', label: 'All' },
+                      { key: 'online', label: 'Online 1-on-1' },
+                      { key: 'f2f', label: 'Face-to-Face' },
+                      { key: 'merch', label: 'Merchandise' },
+                    ] as { key: 'all' | TransactionType; label: string }[]
+                  ).map((pill) => {
+                    const active = txFilter === pill.key;
+                    return (
+                      <button
+                        key={pill.key}
+                        type="button"
+                        onClick={() => setTxFilter(pill.key)}
+                        className={`cursor-pointer rounded-lg px-3.5 py-1.5 text-[0.8rem] font-bold transition ${
+                          active
+                            ? 'mca-btn-primary'
+                            : 'border border-[var(--border)] bg-[var(--bg-alt)] text-[var(--text-muted)] hover:border-[var(--border-gold)] hover:text-[var(--text)]'
+                        }`}
+                      >
+                        {pill.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {studentNamesInTx.length > 1 && (
+                  <select
+                    aria-label="Filter transactions by student"
+                    className="mca-input max-w-[210px] py-1.5 text-[0.8rem]"
+                    value={learnerFilter}
+                    onChange={(e) => setLearnerFilter(e.target.value)}
+                  >
+                    <option value="all">All Students</option>
+                    {studentNamesInTx.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
 
               {filteredTransactions.length === 0 ? (

@@ -4,6 +4,7 @@ import type {
   BookedMap,
   EnrolleeAccount,
   InquiryStatus,
+  LinkedStudentProfile,
   RouteId,
   SiteData,
   StudentInquiry,
@@ -18,6 +19,7 @@ import {
   DATA_KEY,
   DEFAULT_ABOUT_COACH_PHOTO_PATH,
   DEFAULT_ADMIN_AUTH,
+  DEFAULT_F2F_MAX_SLOTS,
   DEFAULT_HOME_PHOTO_PATH,
   DEFAULT_LOGO_PATH,
   DEFAULT_VOUCHERS,
@@ -299,6 +301,45 @@ export default function App() {
     }
   }, []);
 
+  const handleIncrementF2FSlot = useCallback(
+    (track: 'beginner' | 'advanced' | 'elite') => {
+      setSiteData((prev) => {
+        const rawMax = Number(prev.f2fSchedule.maxSlotsPerTrack);
+        const max =
+          Number.isFinite(rawMax) && rawMax >= 1
+            ? Math.floor(rawMax)
+            : DEFAULT_F2F_MAX_SLOTS;
+        const currentTaken = prev.f2fSchedule.trackSlotsTaken || {
+          beginner: 0,
+          advanced: 0,
+          elite: 0,
+        };
+        const nextCount = Math.min(max, Math.max(0, (currentTaken[track] || 0) + 1));
+        const nextData: SiteData = {
+          ...prev,
+          f2fSchedule: {
+            ...prev.f2fSchedule,
+            maxSlotsPerTrack: max,
+            trackSlotsTaken: {
+              ...currentTaken,
+              [track]: nextCount,
+            },
+          },
+        };
+        try {
+          localStorage.setItem(
+            DATA_KEY,
+            JSON.stringify(dehydrateSiteDataForStorage(nextData))
+          );
+        } catch {
+          // Ignore storage errors
+        }
+        return nextData;
+      });
+    },
+    []
+  );
+
   const handleLogin = useCallback(
     (email: string, pass: string) => {
       if (
@@ -362,6 +403,9 @@ export default function App() {
       pass: string;
       mobile: string;
       whatsapp: string;
+      facebookUrl?: string;
+      birthdate: string;
+      level: string;
     }): { ok: boolean; error?: string } => {
       const exists = enrollees.some(
         (acc) => acc.email.toLowerCase() === payload.email.toLowerCase()
@@ -372,13 +416,26 @@ export default function App() {
           error: 'An account with this email already exists.',
         };
       }
+      const cleanMobile = payload.mobile.replace(/\D/g, '');
+      const cleanWa = payload.whatsapp.trim();
+      if (!cleanMobile && !cleanWa) {
+        return {
+          ok: false,
+          error:
+            'Please provide a Local Mobile (PH) number, WhatsApp (International) number, or both.',
+        };
+      }
       const nextAccount: EnrolleeAccount = {
         id: `stu-${Date.now()}`,
         fullName: payload.fullName,
         email: payload.email,
         pass: payload.pass,
-        mobile: payload.mobile,
-        whatsapp: payload.whatsapp,
+        mobile: cleanMobile,
+        whatsapp: cleanWa,
+        facebookUrl: (payload.facebookUrl || '').trim(),
+        birthdate: payload.birthdate,
+        level: payload.level,
+        students: [],
         createdAt: new Date().toLocaleDateString(undefined, {
           month: 'short',
           day: 'numeric',
@@ -397,6 +454,214 @@ export default function App() {
       return { ok: true };
     },
     [enrollees]
+  );
+
+  const handleUpdateStudentProfile = useCallback(
+    (
+      studentId: string,
+      patch: {
+        fullName: string;
+        mobile: string;
+        whatsapp: string;
+        facebookUrl?: string;
+        birthdate: string;
+        level: string;
+      }
+    ): { ok: boolean; error?: string } => {
+      const cleanName = patch.fullName.trim();
+      if (!cleanName) {
+        return { ok: false, error: 'Student name is required.' };
+      }
+      const cleanMobile = patch.mobile.replace(/\D/g, '');
+      const cleanWa = patch.whatsapp.trim();
+      if (!cleanMobile && !cleanWa) {
+        return {
+          ok: false,
+          error:
+            'Please provide a Local Mobile (PH) number, WhatsApp (International) number, or both.',
+        };
+      }
+      setEnrollees((prev) => {
+        const nextList = prev.map((acc) =>
+          acc.id === studentId
+            ? {
+                ...acc,
+                fullName: cleanName,
+                mobile: cleanMobile,
+                whatsapp: cleanWa,
+                facebookUrl:
+                  patch.facebookUrl !== undefined
+                    ? patch.facebookUrl.trim()
+                    : acc.facebookUrl,
+                birthdate: patch.birthdate.trim(),
+                level: patch.level.trim() || 'Zero Knowledge',
+              }
+            : acc
+        );
+        try {
+          localStorage.setItem(ENROLLEES_KEY, JSON.stringify(nextList));
+        } catch {
+          // Ignore storage errors
+        }
+        return nextList;
+      });
+      return { ok: true };
+    },
+    []
+  );
+
+  const handleAddChildProfile = useCallback(
+    (
+      accountId: string,
+      child: { fullName: string; birthdate: string; level: string }
+    ): { ok: boolean; error?: string } => {
+      const cleanName = child.fullName.trim();
+      if (!cleanName) {
+        return { ok: false, error: 'Child / student name is required.' };
+      }
+      if (!child.birthdate.trim()) {
+        return { ok: false, error: 'Birthdate is required.' };
+      }
+      const newChild: LinkedStudentProfile = {
+        id: `kid-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        fullName: cleanName,
+        birthdate: child.birthdate.trim(),
+        level: child.level.trim() || 'Zero Knowledge',
+        createdAt: new Date().toLocaleDateString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          year: 'numeric',
+        }),
+      };
+      setEnrollees((prev) => {
+        const nextList = prev.map((acc) =>
+          acc.id === accountId
+            ? { ...acc, students: [...(acc.students || []), newChild] }
+            : acc
+        );
+        try {
+          localStorage.setItem(ENROLLEES_KEY, JSON.stringify(nextList));
+        } catch {
+          // Ignore storage errors
+        }
+        return nextList;
+      });
+      return { ok: true };
+    },
+    []
+  );
+
+  const handleUpdateChildProfile = useCallback(
+    (
+      accountId: string,
+      childId: string,
+      patch: { fullName: string; birthdate: string; level: string }
+    ): { ok: boolean; error?: string } => {
+      const cleanName = patch.fullName.trim();
+      if (!cleanName) {
+        return { ok: false, error: 'Child / student name is required.' };
+      }
+      if (!patch.birthdate.trim()) {
+        return { ok: false, error: 'Birthdate is required.' };
+      }
+      setEnrollees((prev) => {
+        const nextList = prev.map((acc) =>
+          acc.id === accountId
+            ? {
+                ...acc,
+                students: (acc.students || []).map((kid) =>
+                  kid.id === childId
+                    ? {
+                        ...kid,
+                        fullName: cleanName,
+                        birthdate: patch.birthdate.trim(),
+                        level: patch.level.trim() || 'Zero Knowledge',
+                      }
+                    : kid
+                ),
+              }
+            : acc
+        );
+        try {
+          localStorage.setItem(ENROLLEES_KEY, JSON.stringify(nextList));
+        } catch {
+          // Ignore storage errors
+        }
+        return nextList;
+      });
+      return { ok: true };
+    },
+    []
+  );
+
+  const handleDeleteChildProfile = useCallback(
+    (accountId: string, childId: string) => {
+      setEnrollees((prev) => {
+        const nextList = prev.map((acc) =>
+          acc.id === accountId
+            ? {
+                ...acc,
+                students: (acc.students || []).filter(
+                  (kid) => kid.id !== childId
+                ),
+              }
+            : acc
+        );
+        try {
+          localStorage.setItem(ENROLLEES_KEY, JSON.stringify(nextList));
+        } catch {
+          // Ignore storage errors
+        }
+        return nextList;
+      });
+    },
+    []
+  );
+
+  const handleUpdateLearnerLevel = useCallback(
+    (accountId: string, learnerId: string, level: string) => {
+      const cleanLevel = level.trim();
+      if (!cleanLevel) return;
+      setEnrollees((prev) => {
+        const nextList = prev.map((acc) => {
+          if (acc.id !== accountId) return acc;
+          if (learnerId === accountId) {
+            return acc.level === cleanLevel ? acc : { ...acc, level: cleanLevel };
+          }
+          return {
+            ...acc,
+            students: (acc.students || []).map((kid) =>
+              kid.id === learnerId ? { ...kid, level: cleanLevel } : kid
+            ),
+          };
+        });
+        try {
+          localStorage.setItem(ENROLLEES_KEY, JSON.stringify(nextList));
+        } catch {
+          // Ignore storage errors
+        }
+        return nextList;
+      });
+    },
+    []
+  );
+
+  const handleSaveStudentFacebookUrl = useCallback(
+    (accountId: string, facebookUrl: string) => {
+      const cleanFb = facebookUrl.trim();
+      setEnrollees((prev) => {
+        const nextList = prev.map((acc) =>
+          acc.id === accountId ? { ...acc, facebookUrl: cleanFb } : acc
+        );
+        try {
+          localStorage.setItem(ENROLLEES_KEY, JSON.stringify(nextList));
+        } catch {
+          // Ignore storage errors
+        }
+        return nextList;
+      });
+    },
+    []
   );
 
   const handleStudentLogout = useCallback(() => {
@@ -661,6 +926,7 @@ export default function App() {
           <ProgramsPage
             classes={siteData.classes}
             onlineSlots={siteData.onlineSlots}
+            f2fSchedule={siteData.f2fSchedule}
             enrollmentAvailability={siteData.enrollmentAvailability}
             onNavigate={handleNavigate}
             onEnrollSelect={handleEnrollSelect}
@@ -680,6 +946,7 @@ export default function App() {
           <BookOnlinePage
             classes={siteData.classes}
             onlineSlots={siteData.onlineSlots}
+            extraSlotsByDate={siteData.extraSlotsByDate}
             bookedMap={bookedMap}
             contact={siteData.contact}
             f2fSchedule={siteData.f2fSchedule}
@@ -691,7 +958,10 @@ export default function App() {
             onAddTransaction={handleAddTransaction}
             onBookSlot={handleBookSlot}
             onBookMultipleSlots={handleBookMultipleSlots}
+            onIncrementF2FSlot={handleIncrementF2FSlot}
             onRedeemVoucher={handleRedeemVoucher}
+            onUpdateLearnerLevel={handleUpdateLearnerLevel}
+            onSaveFacebookUrl={handleSaveStudentFacebookUrl}
             onNavigate={handleNavigate}
           />
         )}
@@ -732,6 +1002,10 @@ export default function App() {
             inquiries={inquiries}
             onLogin={handleStudentLogin}
             onRegister={handleStudentRegister}
+            onUpdateProfile={handleUpdateStudentProfile}
+            onAddChild={handleAddChildProfile}
+            onUpdateChild={handleUpdateChildProfile}
+            onDeleteChild={handleDeleteChildProfile}
             onLogout={handleStudentLogout}
             onNavigate={handleNavigate}
           />

@@ -129,20 +129,28 @@ export const Header: React.FC<HeaderProps> = ({
                 </a>
               );
             })}
-            <a
-              href="#/student"
-              onClick={(e) => {
-                e.preventDefault();
-                handleNavClick('student');
-              }}
-              className={`rounded-lg px-3 py-1.5 transition sm:hidden ${
-                currentRoute === 'student'
-                  ? 'bg-[rgba(212,175,55,0.14)] text-[var(--gold-light)]'
-                  : 'hover:bg-[rgba(212,175,55,0.14)] hover:text-[var(--gold-light)]'
-              }`}
-            >
-              {currentStudentName ? 'My Account' : 'Sign In'}
-            </a>
+            <div className="mt-3 flex items-center justify-center gap-2.5 border-t border-[var(--border)] pt-3.5 lg:hidden">
+              <a
+                href="#/student"
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleNavClick('student');
+                }}
+                className="mca-btn-secondary inline-flex min-w-[120px] cursor-pointer items-center justify-center rounded-[10px] px-4 py-2 text-[0.84rem] font-bold transition hover:brightness-105"
+              >
+                {currentStudentName ? 'My Account' : 'Sign In'}
+              </a>
+              <a
+                href="#/book-online"
+                onClick={(e) => {
+                  e.preventDefault();
+                  handleNavClick('book-online');
+                }}
+                className="mca-btn-primary inline-flex min-w-[120px] cursor-pointer items-center justify-center rounded-[10px] px-4 py-2 text-[0.84rem] font-bold transition hover:brightness-105"
+              >
+                Enroll
+              </a>
+            </div>
           </nav>
 
           <div className="flex items-center gap-2">
@@ -165,7 +173,7 @@ export const Header: React.FC<HeaderProps> = ({
                 e.preventDefault();
                 handleNavClick('student');
               }}
-              className={`hidden rounded-[10px] px-3 py-2 text-[0.88rem] font-bold transition sm:inline-flex ${
+              className={`hidden rounded-[10px] px-3 py-2 text-[0.88rem] font-bold transition lg:inline-flex ${
                 currentRoute === 'student'
                   ? 'text-[var(--gold-light)]'
                   : 'text-[var(--text-muted)] hover:text-[var(--gold-light)]'
@@ -179,7 +187,7 @@ export const Header: React.FC<HeaderProps> = ({
                 e.preventDefault();
                 handleNavClick('book-online');
               }}
-              className="mca-btn-primary inline-flex items-center justify-center rounded-[10px] px-4 py-2 text-[0.88rem] font-bold transition hover:-translate-y-px hover:brightness-105"
+              className="mca-btn-primary hidden items-center justify-center rounded-[10px] px-4 py-2 text-[0.88rem] font-bold transition hover:-translate-y-px hover:brightness-105 lg:inline-flex"
             >
               Enroll
             </a>

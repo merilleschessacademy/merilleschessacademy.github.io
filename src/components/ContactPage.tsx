@@ -10,7 +10,11 @@ import type {
   RouteId,
   StudentInquiry,
 } from '../types';
-import { buildActionLinks } from '../data/defaultSiteData';
+import {
+  buildActionLinks,
+  sanitizeDigitsOnly,
+  sanitizePhoneInput,
+} from '../data/defaultSiteData';
 import { ActionLinksFeedback } from './ActionLinksFeedback';
 
 interface ContactPageProps {
@@ -209,16 +213,23 @@ export const ContactPage: React.FC<ContactPageProps> = ({
                   htmlFor="inqMobile"
                   className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
                 >
-                  Mobile Number
+                  Mobile Number{' '}
+                  <span className="text-[0.72rem] font-bold text-[var(--gold-light)]">
+                    (Local / PH)
+                  </span>
                 </label>
                 <input
                   id="inqMobile"
                   type="tel"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
                   className="mca-input"
                   required
-                  placeholder="e.g. 0912 345 6789"
+                  placeholder="e.g. 09171234567"
                   value={mobile}
-                  onChange={(e) => setMobile(e.target.value)}
+                  onChange={(e) =>
+                    setMobile(sanitizeDigitsOnly(e.target.value))
+                  }
                 />
               </div>
               <div className="mb-3.5">
@@ -227,17 +238,20 @@ export const ContactPage: React.FC<ContactPageProps> = ({
                   className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
                 >
                   WhatsApp Number{' '}
-                  <span className="text-[0.74rem] font-normal">
-                    (optional)
+                  <span className="text-[0.72rem] font-bold text-[var(--gold-light)]">
+                    (International)
                   </span>
                 </label>
                 <input
                   id="inqWhatsapp"
                   type="tel"
+                  inputMode="tel"
                   className="mca-input"
-                  placeholder="e.g. +1 234 567 8900"
+                  placeholder="e.g. +12345678900"
                   value={whatsapp}
-                  onChange={(e) => setWhatsapp(e.target.value)}
+                  onChange={(e) =>
+                    setWhatsapp(sanitizePhoneInput(e.target.value))
+                  }
                 />
               </div>
             </div>

@@ -175,6 +175,12 @@ export interface F2FScheduleData {
     advanced: { 5: F2FRatePreset; 10: F2FRatePreset };
     elite: { 5: F2FRatePreset; 10: F2FRatePreset };
   };
+  maxSlotsPerTrack?: number;
+  trackSlotsTaken?: {
+    beginner: number;
+    advanced: number;
+    elite: number;
+  };
 }
 
 export interface PaymentSettingsData {
@@ -208,6 +214,7 @@ export interface SiteData {
   eliteSectionSubtitle: string;
   classes: ClassProgram[];
   onlineSlots: OnlineSlot[];
+  extraSlotsByDate?: Record<string, OnlineSlot[]>;
   f2fSchedule: F2FScheduleData;
   enrollmentAvailability?: EnrollmentAvailability;
   paymentSettings: PaymentSettingsData;
@@ -239,6 +246,14 @@ export interface AdminAuth {
   pass: string;
 }
 
+export interface LinkedStudentProfile {
+  id: string;
+  fullName: string;
+  birthdate: string;
+  level: string;
+  createdAt: string;
+}
+
 export interface EnrolleeAccount {
   id: string;
   fullName: string;
@@ -247,7 +262,10 @@ export interface EnrolleeAccount {
   mobile: string;
   whatsapp: string;
   phone?: string;
+  facebookUrl?: string;
+  birthdate?: string;
   level?: string;
+  students?: LinkedStudentProfile[];
   isReturningTutee?: boolean;
   createdAt: string;
 }
@@ -292,6 +310,8 @@ export type TransactionStatus = EnrollmentStatus | MerchOrderStatus;
 export interface StudentTransaction {
   id: string;
   studentId: string | null;
+  learnerId?: string;
+  parentEmail?: string;
   studentName: string;
   contact: string;
   type: TransactionType;

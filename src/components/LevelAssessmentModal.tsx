@@ -71,7 +71,7 @@ const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'];
 const MiniChessBoard: React.FC<{ board: BoardConfig }> = ({ board }) => {
   const highlights = new Set(board.highlightSquares || []);
   return (
-    <div className="mx-auto w-full max-w-[260px]">
+    <div className="mx-auto w-full max-w-[300px]">
       <div className="overflow-hidden rounded-xl border-2 border-[var(--border-gold)] bg-[#0b1526] p-1.5 shadow-md">
         <div className="grid grid-cols-8 overflow-hidden rounded-md">
           {RANKS.map((rank, rIdx) =>
@@ -96,7 +96,7 @@ const MiniChessBoard: React.FC<{ board: BoardConfig }> = ({ board }) => {
                 >
                   {fIdx === 0 && (
                     <span
-                      className={`pointer-events-none absolute left-[2px] top-[1px] text-[7px] font-bold leading-none ${
+                      className={`pointer-events-none absolute left-[2px] top-[1px] text-[8px] font-bold leading-none ${
                         isDark ? 'text-[#f0d9b5]/80' : 'text-[#314766]/80'
                       }`}
                     >
@@ -105,7 +105,7 @@ const MiniChessBoard: React.FC<{ board: BoardConfig }> = ({ board }) => {
                   )}
                   {rIdx === 7 && (
                     <span
-                      className={`pointer-events-none absolute bottom-[1px] right-[2px] text-[7px] font-bold leading-none ${
+                      className={`pointer-events-none absolute bottom-[1px] right-[2px] text-[8px] font-bold leading-none ${
                         isDark ? 'text-[#f0d9b5]/80' : 'text-[#314766]/80'
                       }`}
                     >
@@ -115,9 +115,9 @@ const MiniChessBoard: React.FC<{ board: BoardConfig }> = ({ board }) => {
                   {piece && (
                     <span
                       aria-label={piece}
-                      className={`text-[clamp(1.05rem,4.5vw,1.35rem)] leading-none ${
+                      className={`text-[clamp(1.45rem,6vw,1.95rem)] leading-none ${
                         isWhitePiece
-                          ? 'text-[#fffdf7] drop-shadow-[0_1px_1.5px_rgba(11,21,38,0.95)] [text-shadow:0_0_2px_#0b1526]'
+                          ? 'text-[#fffdf7] drop-shadow-[0_1px_1.5px_rgba(11,21,38,0.95)] [text-shadow:0_0_2.5px_#0b1526]'
                           : 'text-[#0c1424] drop-shadow-[0_1px_0.5px_rgba(255,255,255,0.45)]'
                       }`}
                     >
@@ -779,7 +779,7 @@ export const LevelAssessmentModal: React.FC<LevelAssessmentModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="mca-card-shadow flex max-h-[92vh] w-full max-w-[740px] flex-col overflow-hidden rounded-2xl border border-[var(--border-gold)] bg-[var(--surface)]"
+        className="mca-card-shadow flex max-h-[92vh] w-full max-w-[800px] flex-col overflow-hidden rounded-2xl border border-[var(--border-gold)] bg-[var(--surface)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -856,7 +856,7 @@ export const LevelAssessmentModal: React.FC<LevelAssessmentModalProps> = ({
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 items-start gap-5 md:grid-cols-[260px_1fr]">
+              <div className="grid grid-cols-1 items-start gap-5 md:grid-cols-[300px_1fr]">
                 <MiniChessBoard board={currentQuestion.board} />
 
                 <div>

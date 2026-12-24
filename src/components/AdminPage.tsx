@@ -61,6 +61,7 @@ import {
   DEFAULT_COACH_RATINGS,
   DEFAULT_DATA,
   DEFAULT_ENROLLMENT_AVAILABILITY,
+  DEFAULT_F2F_MAX_SLOTS,
   DEFAULT_F2F_PRESETS,
   DEFAULT_GCASH_QR_PATH,
   DEFAULT_HOME_PHOTO_PATH,
@@ -74,11 +75,16 @@ import {
   type EmbeddedStateBundle,
   cloneData,
   compressImageFile,
+  computeAgeFromBirthdate,
   dehydrateSiteDataForStorage,
+  formatBirthdateDisplay,
   formatOnlineDaysLabel,
+  formatTime24To12Pht,
   formatTransactionDate,
   generateUniqueVoucherCode,
   getEmbeddedAssetsMap,
+  getF2FTrackSlotInfo,
+  getTodayManilaStr,
   getTransactionStatusClasses,
   getTransactionStatusOptions,
   getTransactionTypeLabel,
@@ -245,6 +251,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [slotsDraft, setSlotsDraft] = useState<OnlineSlot[]>(() =>
     cloneData(siteData.onlineSlots)
   );
+  const [extraSlotDate, setExtraSlotDate] = useState('');
+  const [extraSlotStart, setExtraSlotStart] = useState('14:00');
+  const [extraSlotEnd, setExtraSlotEnd] = useState('15:00');
   const [f2fDraft, setF2fDraft] = useState<F2FScheduleData>(() =>
     cloneData(siteData.f2fSchedule)
   );
@@ -732,6 +741,74 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     setTabFeedback('slots', 'Online calendar slots saved!');
   };
 
+  const handleAddExtraSlot = () => {
+    if (!extraSlotDate) {
+      setTabFeedback('extraSlots', 'Please select a date first.');
+      return;
+    }
+    const todayStr = getTodayManilaStr();
+    if (extraSlotDate < todayStr) {
+      setTabFeedback(
+        'extraSlots',
+        'That date has already passed. Please choose today or an upcoming date.'
+      );
+      return;
+    }
+    const [sh, sm] = extraSlotStart.split(':').map(Number);
+    const [eh, em] = extraSlotEnd.split(':').map(Number);
+    if (Number.isNaN(sh) || Number.isNaN(sm) || Number.isNaN(eh) || Number.isNaN(em)) {
+      setTabFeedback('extraSlots', 'Please pick valid start and end times.');
+      return;
+    }
+    const id = `${String(sh).padStart(2, '0')}:${String(sm).padStart(2, '0')}`;
+    const newSlot: OnlineSlot = {
+      id,
+      startPht: formatTime24To12Pht(sh, sm),
+      endPht: formatTime24To12Pht(eh, em),
+      hour: sh,
+      min: sm,
+    };
+    const currentMap: Record<string, OnlineSlot[]> = {};
+    for (const [d, list] of Object.entries(siteData.extraSlotsByDate || {})) {
+      if (d >= todayStr && Array.isArray(list) && list.length > 0) {
+        currentMap[d] = list;
+      }
+    }
+    const existingForDate = currentMap[extraSlotDate] || [];
+    const nextForDate = [
+      ...existingForDate.filter((s) => s.id !== id),
+      newSlot,
+    ].sort((a, b) => a.hour * 60 + a.min - (b.hour * 60 + b.min));
+    onUpdateSiteData({
+      ...siteData,
+      extraSlotsByDate: {
+        ...currentMap,
+        [extraSlotDate]: nextForDate,
+      },
+    });
+    setTabFeedback(
+      'extraSlots',
+      `Added ${newSlot.startPht} – ${newSlot.endPht} PHT on ${extraSlotDate} only.`
+    );
+  };
+
+  const handleRemoveExtraSlot = (dateStr: string, slotId: string) => {
+    const currentMap = { ...(siteData.extraSlotsByDate || {}) };
+    const nextForDate = (currentMap[dateStr] || []).filter(
+      (s) => s.id !== slotId
+    );
+    if (nextForDate.length === 0) {
+      delete currentMap[dateStr];
+    } else {
+      currentMap[dateStr] = nextForDate;
+    }
+    onUpdateSiteData({
+      ...siteData,
+      extraSlotsByDate: currentMap,
+    });
+    setTabFeedback('extraSlots', 'Extra time slot removed.');
+  };
+
   const getDefaultElitePreset = (mode: F2FSessionMode): F2FRatePreset => ({
     sessionsLabel: mode === 10 ? '10 Sessions / Batch' : 'Custom Monthly Track',
     days: 'To be announced',
@@ -1209,7 +1286,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         sizes: 'XS, S, M, L, XL, XXL',
         desc: 'Describe your shirt or academy merchandise here.',
         status: 'Available',
-        imageDataUrl: './assets/defaults/merch_apparel.jpg',
+        imageDataUrl: '',
         featured: false,
       },
       ...prev,
@@ -1697,7 +1774,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         <textarea
                           rows={2}
                           className="mca-input text-[0.82rem]"
-                          placeholder="e.g., Coach is on vacation until next week."
+                          placeholder="e.g., Online booking is temporarily paused. Please check back soon."
                           value={availabilityDraft.onlineClosedReason}
                           onChange={(e) =>
                             setAvailabilityDraft((prev) => ({
@@ -1764,7 +1841,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         <textarea
                           rows={2}
                           className="mca-input text-[0.82rem]"
-                          placeholder="e.g., Currently on vacation or preparing next batch dates."
+                          placeholder="e.g., Face-to-Face enrollment is temporarily paused. Please check back soon."
                           value={availabilityDraft.f2fClosedReason}
                           onChange={(e) =>
                             setAvailabilityDraft((prev) => ({
@@ -2176,6 +2253,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                         {tx.studentName}
                                       </strong>
                                     </span>
+                                    {tx.parentEmail && (
+                                      <span>
+                                        Account:{' '}
+                                        <strong className="text-[var(--text)]">
+                                          {tx.parentEmail}
+                                        </strong>
+                                      </span>
+                                    )}
                                     <span>
                                       Contact:{' '}
                                       <strong className="text-[var(--text)]">
@@ -4038,6 +4123,134 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     )}
                   </div>
 
+                  {/* Extra Time Slot for One Specific Date Only */}
+                  <div className="mb-4 rounded-xl border border-[var(--border-gold)] bg-[var(--bg-alt)] p-4">
+                    <h4 className="m-0 text-base font-extrabold text-[var(--gold-light)]">
+                      Extra Time Slot (Specific Date Only)
+                    </h4>
+                    <p className="mb-4 mt-1 text-[0.78rem] text-[var(--text-muted)]">
+                      Add an extra time slot for one specific day only (for
+                      example, Monday only). Other days will keep only the
+                      regular slots above.
+                    </p>
+
+                    <div className="grid grid-cols-1 items-end gap-2.5 sm:grid-cols-[1.2fr_1fr_1fr_auto]">
+                      <div>
+                        <label className="mb-1 block text-[0.8rem] font-semibold text-[var(--text-muted)]">
+                          Date
+                        </label>
+                        <input
+                          type="date"
+                          className="mca-input"
+                          min={getTodayManilaStr()}
+                          value={extraSlotDate}
+                          onChange={(e) => setExtraSlotDate(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[0.8rem] font-semibold text-[var(--text-muted)]">
+                          Start Time (PHT)
+                        </label>
+                        <input
+                          type="time"
+                          className="mca-input"
+                          value={extraSlotStart}
+                          onChange={(e) => setExtraSlotStart(e.target.value)}
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[0.8rem] font-semibold text-[var(--text-muted)]">
+                          End Time (PHT)
+                        </label>
+                        <input
+                          type="time"
+                          className="mca-input"
+                          value={extraSlotEnd}
+                          onChange={(e) => setExtraSlotEnd(e.target.value)}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleAddExtraSlot}
+                        className="mca-btn-primary cursor-pointer rounded-lg px-3.5 py-2.5 text-[0.8rem] font-bold"
+                      >
+                        + Add Extra Slot
+                      </button>
+                    </div>
+
+                    {feedback.extraSlots && (
+                      <p className="mb-0 mt-2.5 text-[0.8rem] font-semibold text-[var(--green)]">
+                        {feedback.extraSlots}
+                      </p>
+                    )}
+
+                    <div className="mt-4 space-y-2">
+                      {(() => {
+                        const todayStr = getTodayManilaStr();
+                        const upcomingEntries = Object.entries(
+                          siteData.extraSlotsByDate || {}
+                        )
+                          .filter(
+                            ([d, list]) =>
+                              d >= todayStr &&
+                              Array.isArray(list) &&
+                              list.length > 0
+                          )
+                          .sort(([a], [b]) => a.localeCompare(b));
+                        if (upcomingEntries.length === 0) {
+                          return (
+                            <p className="m-0 text-[0.78rem] text-[var(--text-muted)]">
+                              No upcoming extra single-day time slots added yet.
+                            </p>
+                          );
+                        }
+                        return upcomingEntries.map(([dateStr, list]) => {
+                          const [yy, mm, dd] = dateStr.split('-').map(Number);
+                          const niceDate = new Date(
+                            yy,
+                            (mm || 1) - 1,
+                            dd || 1
+                          ).toLocaleDateString(undefined, {
+                            weekday: 'short',
+                            month: 'short',
+                            day: 'numeric',
+                            year: 'numeric',
+                          });
+                          return (
+                            <div
+                              key={dateStr}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2"
+                            >
+                              <strong className="text-[0.82rem] text-[var(--text)]">
+                                {niceDate}
+                              </strong>
+                              <div className="flex flex-wrap gap-1.5">
+                                {list.map((sl) => (
+                                  <span
+                                    key={`${dateStr}-${sl.id}`}
+                                    className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-gold)] bg-[rgba(212,175,55,0.12)] px-2 py-1 text-[0.74rem] font-bold text-[var(--gold-light)]"
+                                  >
+                                    {sl.startPht} – {sl.endPht}
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleRemoveExtraSlot(dateStr, sl.id)
+                                      }
+                                      className="cursor-pointer bg-transparent text-[0.72rem] font-bold text-[var(--red)] hover:underline"
+                                      aria-label={`Remove ${sl.startPht} on ${niceDate}`}
+                                    >
+                                      ×
+                                    </button>
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          );
+                        });
+                      })()}
+                    </div>
+                  </div>
+
                   <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-alt)] p-4">
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                       <h4 className="m-0 text-base font-extrabold text-[var(--gold-light)]">
@@ -4220,22 +4433,122 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           })}
                         </div>
 
-                        <div className="mb-4">
-                          <label className="mb-1 block text-[0.8rem] font-semibold text-[var(--text-muted)]">
-                            Batch Title
-                          </label>
-                          <input
-                            type="text"
-                            className="mca-input"
-                            placeholder="e.g., Face-to-Face Classroom Batch"
-                            value={f2fDraft.batchTitle}
-                            onChange={(e) =>
+                        <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-[1.2fr_1fr]">
+                          <div>
+                            <label className="mb-1 block text-[0.8rem] font-semibold text-[var(--text-muted)]">
+                              Batch Title
+                            </label>
+                            <input
+                              type="text"
+                              className="mca-input"
+                              placeholder="e.g., Face-to-Face Classroom Batch"
+                              value={f2fDraft.batchTitle}
+                              onChange={(e) =>
+                                setF2fDraft((prev) => ({
+                                  ...prev,
+                                  batchTitle: e.target.value,
+                                }))
+                              }
+                            />
+                          </div>
+
+                          {/* Simple Remaining Slots Control (Max 12 per class) */}
+                          {(() => {
+                            const slotInfo = getF2FTrackSlotInfo(
+                              f2fDraft,
+                              f2fDateTrackTab
+                            );
+                            const updateSlotsTaken = (nextTaken: number) => {
+                              const clamped = Math.max(
+                                0,
+                                Math.min(slotInfo.max, nextTaken)
+                              );
                               setF2fDraft((prev) => ({
                                 ...prev,
-                                batchTitle: e.target.value,
-                              }))
-                            }
-                          />
+                                maxSlotsPerTrack: slotInfo.max,
+                                trackSlotsTaken: {
+                                  beginner: prev.trackSlotsTaken?.beginner ?? 0,
+                                  advanced: prev.trackSlotsTaken?.advanced ?? 0,
+                                  elite: prev.trackSlotsTaken?.elite ?? 0,
+                                  [f2fDateTrackTab]: clamped,
+                                },
+                              }));
+                            };
+                            const updateMaxSlots = (rawVal: number) => {
+                              const nextMax = Math.max(
+                                1,
+                                Number.isFinite(rawVal)
+                                  ? Math.floor(rawVal)
+                                  : DEFAULT_F2F_MAX_SLOTS
+                              );
+                              setF2fDraft((prev) => ({
+                                ...prev,
+                                maxSlotsPerTrack: nextMax,
+                              }));
+                            };
+                            return (
+                              <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+                                <div className="mb-1.5 flex items-center justify-between gap-2">
+                                  <span className="text-[0.76rem] font-bold text-[var(--text-muted)]">
+                                    Slots Taken ({slotInfo.max} max)
+                                  </span>
+                                  <span
+                                    className={`text-[0.74rem] font-extrabold ${
+                                      slotInfo.remaining === 0
+                                        ? 'text-[var(--red)]'
+                                        : slotInfo.remaining <= 4
+                                          ? 'text-[var(--amber)]'
+                                          : 'text-[var(--green)]'
+                                    }`}
+                                  >
+                                    {slotInfo.remaining === 0
+                                      ? 'Full (0 left)'
+                                      : `${slotInfo.remaining} left`}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateSlotsTaken(slotInfo.taken - 1)
+                                    }
+                                    className="mca-btn-secondary grid h-8 w-8 cursor-pointer place-items-center rounded-lg text-base font-extrabold"
+                                    aria-label="Decrease taken slots"
+                                  >
+                                    −
+                                  </button>
+                                  <strong className="min-w-[54px] text-center text-[0.88rem]">
+                                    {slotInfo.taken} / {slotInfo.max}
+                                  </strong>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateSlotsTaken(slotInfo.taken + 1)
+                                    }
+                                    className="mca-btn-secondary grid h-8 w-8 cursor-pointer place-items-center rounded-lg text-base font-extrabold"
+                                    aria-label="Increase taken slots"
+                                  >
+                                    +
+                                  </button>
+                                  <div className="ml-auto flex items-center gap-1.5">
+                                    <span className="text-[0.7rem] text-[var(--text-muted)]">
+                                      Max:
+                                    </span>
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      max={100}
+                                      value={slotInfo.max}
+                                      onChange={(e) =>
+                                        updateMaxSlots(Number(e.target.value))
+                                      }
+                                      className="mca-input w-14 py-1 text-center text-[0.78rem]"
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })()}
                         </div>
 
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -5108,9 +5421,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                           Registered Student Accounts ({enrollees.length})
                         </h3>
                         <p className="mb-0 mt-0.5 text-[0.8rem] text-[var(--text-muted)]">
-                          Verify returning tutees so their -₱500 Face-to-Face
-                          perk automatically applies whenever they sign in, or
-                          delete created accounts when needed.
+                          All student details entered during account creation
+                          (birthdate, auto-computed age, chess level, and
+                          contact) appear automatically here. Verify returning
+                          tutees to auto-apply their -₱500 Face-to-Face perk.
                         </p>
                       </div>
                       {enrollees.length > 0 && (
@@ -5146,19 +5460,48 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             return (
                               acc.fullName.toLowerCase().includes(q) ||
                               acc.email.toLowerCase().includes(q) ||
-                              (acc.mobile || '').toLowerCase().includes(q)
+                              (acc.mobile || '').toLowerCase().includes(q) ||
+                              (acc.whatsapp || '').toLowerCase().includes(q) ||
+                              (acc.level || '').toLowerCase().includes(q) ||
+                              (acc.students || []).some((k) =>
+                                k.fullName.toLowerCase().includes(q)
+                              )
                             );
                           })
-                          .map((acc) => (
+                          .map((acc) => {
+                            const accAge = computeAgeFromBirthdate(
+                              acc.birthdate,
+                              getTodayManilaStr()
+                            );
+                            const accBirthLabel = formatBirthdateDisplay(
+                              acc.birthdate
+                            );
+                            const children = Array.isArray(acc.students)
+                              ? acc.students
+                              : [];
+                            return (
                             <div
                               key={acc.id}
                               className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3"
                             >
-                              <div>
+                              <div className="min-w-0 flex-1">
                                 <div className="flex flex-wrap items-center gap-2">
                                   <strong className="text-[0.92rem]">
                                     {acc.fullName}
                                   </strong>
+                                  {acc.level && (
+                                    <span className="rounded-full border border-[var(--border-gold)] bg-[rgba(212,175,55,0.12)] px-2 py-0.5 text-[0.68rem] font-bold text-[var(--gold-light)]">
+                                      {acc.level}
+                                    </span>
+                                  )}
+                                  {children.length > 0 && (
+                                    <span className="rounded-full border border-[rgba(96,165,250,0.4)] bg-[rgba(96,165,250,0.12)] px-2 py-0.5 text-[0.68rem] font-bold text-[#93c5fd]">
+                                      +{children.length} linked{' '}
+                                      {children.length === 1
+                                        ? 'child'
+                                        : 'children'}
+                                    </span>
+                                  )}
                                   {acc.isReturningTutee && (
                                     <span className="rounded-full bg-[rgba(52,211,153,0.16)] px-2 py-0.5 text-[0.68rem] font-extrabold text-[var(--green)]">
                                       Returning Tutee (-₱500 Auto)
@@ -5166,9 +5509,49 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                   )}
                                 </div>
                                 <span className="block text-[0.78rem] text-[var(--text-muted)]">
-                                  {acc.email} · {acc.mobile || acc.whatsapp || '—'} ·
-                                  Joined {acc.createdAt}
+                                  {acc.email}
+                                  {acc.mobile ? ` · PH: ${acc.mobile}` : ''}
+                                  {acc.whatsapp
+                                    ? ` · WA (Intl): ${acc.whatsapp}`
+                                    : ''}
+                                  {' · '}Joined {acc.createdAt}
                                 </span>
+                                <span className="block text-[0.76rem] text-[var(--text-muted)]">
+                                  Birthdate:{' '}
+                                  <strong className="text-[var(--text)]">
+                                    {acc.birthdate
+                                      ? `${accBirthLabel || acc.birthdate}${accAge ? ` · Age ${accAge}` : ''}`
+                                      : 'Not provided yet'}
+                                  </strong>
+                                  {acc.facebookUrl && (
+                                    <>
+                                      {' · FB: '}
+                                      <strong className="text-[var(--text)]">
+                                        {acc.facebookUrl}
+                                      </strong>
+                                    </>
+                                  )}
+                                </span>
+                                {children.length > 0 && (
+                                  <div className="mt-2 flex flex-wrap gap-1.5">
+                                    {children.map((kid) => {
+                                      const kAge = computeAgeFromBirthdate(
+                                        kid.birthdate,
+                                        getTodayManilaStr()
+                                      );
+                                      return (
+                                        <span
+                                          key={kid.id}
+                                          className="rounded-lg border border-[var(--border)] bg-[var(--bg-alt)] px-2 py-0.5 text-[0.72rem] text-[var(--text)]"
+                                        >
+                                          <strong>{kid.fullName}</strong>
+                                          {kAge ? ` (${kAge})` : ''} ·{' '}
+                                          {kid.level}
+                                        </span>
+                                      );
+                                    })}
+                                  </div>
+                                )}
                               </div>
                               <div className="flex flex-wrap items-center gap-2">
                                 <button
@@ -5226,7 +5609,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                 )}
                               </div>
                             </div>
-                          ))}
+                            );
+                          })}
                       </div>
                     )}
                   </div>

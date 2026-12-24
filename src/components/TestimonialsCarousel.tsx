@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
 import type { Testimonial } from '../types';
 
@@ -7,107 +7,149 @@ interface TestimonialsCarouselProps {
   className?: string;
 }
 
+const GAP_PX = 20;
+const TRANSITION_MS = 650;
+
 export const TestimonialsCarousel: React.FC<TestimonialsCarouselProps> = ({
   testimonials,
   className = '',
 }) => {
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
-  const trackRef = useRef<HTMLDivElement>(null);
-  const floatScrollRef = useRef(0);
-  const resumeAtRef = useRef(0);
-  const [isHoverPaused, setIsHoverPaused] = useState(false);
+  const count = testimonials.length;
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const [viewportWidth, setViewportWidth] = useState(0);
+  // Track index inside tripled list [0 .. 3*count - 1]; middle copy starts at count
+  const [trackIdx, setTrackIdx] = useState(() => (count > 1 ? count : 0));
+  const [animate, setAnimate] = useState(true);
   const [userPaused, setUserPaused] = useState(false);
+  const touchStartXRef = useRef<number | null>(null);
+  const snapTimerRef = useRef<number | null>(null);
 
-  const isEffectivelyPaused = userPaused || isHoverPaused;
+  const extended = useMemo(() => {
+    if (count <= 1) return testimonials;
+    return [...testimonials, ...testimonials, ...testimonials];
+  }, [testimonials, count]);
 
-  const getMetrics = (track: HTMLDivElement) => {
-    const firstCard = track.firstElementChild as HTMLElement | null;
-    const secondCard = track.children[1] as HTMLElement | null;
-    const stepSize =
-      firstCard && secondCard
-        ? secondCard.offsetLeft - firstCard.offsetLeft
-        : firstCard
-          ? firstCard.getBoundingClientRect().width + 20
-          : 370;
-    const halfWidth = testimonials.length * stepSize;
-    return { stepSize, halfWidth };
-  };
+  useLayoutEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const measure = () => setViewportWidth(el.clientWidth);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
+  // Keep trackIdx aligned if testimonials count changes
   useEffect(() => {
-    const el = scrollContainerRef.current;
-    const track = trackRef.current;
-    if (!el || !track || testimonials.length === 0) return;
-
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced) return;
-
-    let rafId = 0;
-    let lastTime = performance.now();
-    const speedPxPerSec = 42;
-    floatScrollRef.current = el.scrollLeft;
-
-    const step = (now: number) => {
-      const dt = Math.min(0.05, (now - lastTime) / 1000);
-      lastTime = now;
-
-      const isTempPaused = now < resumeAtRef.current;
-      if (!isEffectivelyPaused && !isTempPaused) {
-        const { halfWidth } = getMetrics(track);
-        if (halfWidth > 0) {
-          if (Math.abs(el.scrollLeft - floatScrollRef.current) > 2) {
-            floatScrollRef.current = el.scrollLeft;
-          }
-          floatScrollRef.current += speedPxPerSec * dt;
-          if (floatScrollRef.current >= halfWidth) {
-            floatScrollRef.current -= halfWidth;
-          }
-          el.scrollLeft = floatScrollRef.current;
-        }
-      } else {
-        floatScrollRef.current = el.scrollLeft;
-      }
-
-      rafId = window.requestAnimationFrame(step);
-    };
-
-    rafId = window.requestAnimationFrame(step);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [isEffectivelyPaused, testimonials.length]);
-
-  const handleManualSlide = (dir: -1 | 1) => {
-    const el = scrollContainerRef.current;
-    const track = trackRef.current;
-    if (!el || !track || testimonials.length === 0) return;
-
-    resumeAtRef.current = performance.now() + 2600;
-
-    const { stepSize, halfWidth } = getMetrics(track);
-    let currentLeft = el.scrollLeft;
-
-    if (halfWidth > 0) {
-      if (dir === -1 && currentLeft < stepSize * 0.5) {
-        currentLeft += halfWidth;
-        el.scrollLeft = currentLeft;
-      } else if (dir === 1 && currentLeft >= halfWidth) {
-        currentLeft -= halfWidth;
-        el.scrollLeft = currentLeft;
-      }
+    if (count > 1) {
+      setAnimate(false);
+      setTrackIdx(count);
+    } else {
+      setTrackIdx(0);
     }
+  }, [count]);
 
-    const currentIdx = currentLeft / stepSize;
-    const targetIdx =
-      dir === 1
-        ? Math.floor(currentIdx + 0.08) + 1
-        : Math.ceil(currentIdx - 0.08) - 1;
-    const targetLeft = Math.max(0, Math.round(targetIdx * stepSize));
+  // Clear pending snap timer on unmount
+  useEffect(() => {
+    return () => {
+      if (snapTimerRef.current !== null) {
+        window.clearTimeout(snapTimerRef.current);
+      }
+    };
+  }, []);
 
-    floatScrollRef.current = targetLeft;
-    el.scrollTo({ left: targetLeft, behavior: 'smooth' });
+  // Re-enable animation on the frame right after an invisible boundary reset
+  useEffect(() => {
+    if (animate) return;
+    const raf = window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => setAnimate(true));
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [animate]);
+
+  const scheduleBoundaryNormalize = (nextIdx: number) => {
+    if (count <= 1) return;
+    if (snapTimerRef.current !== null) {
+      window.clearTimeout(snapTimerRef.current);
+    }
+    if (nextIdx >= count * 2 || nextIdx < count) {
+      snapTimerRef.current = window.setTimeout(() => {
+        const normalized = ((nextIdx % count) + count) % count + count;
+        setAnimate(false);
+        setTrackIdx(normalized);
+        snapTimerRef.current = null;
+      }, TRANSITION_MS + 30);
+    }
   };
 
-  if (!testimonials.length) return null;
+  const goToTrackIdx = (nextIdx: number) => {
+    if (count <= 1) return;
+    setAnimate(true);
+    setTrackIdx(nextIdx);
+    scheduleBoundaryNormalize(nextIdx);
+  };
+
+  const handleStep = (dir: -1 | 1) => {
+    if (count <= 1) return;
+    goToTrackIdx(trackIdx + dir);
+  };
+
+  // Auto-advance (only Pause button pauses it — no hover pause)
+  useEffect(() => {
+    if (userPaused || count <= 1) return;
+    const id = window.setInterval(() => {
+      setAnimate(true);
+      setTrackIdx((prev) => {
+        const next = prev + 1;
+        scheduleBoundaryNormalize(next);
+        return next;
+      });
+    }, 4500);
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userPaused, count]);
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    touchStartXRef.current = e.targetTouches[0]?.clientX ?? null;
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (touchStartXRef.current === null) return;
+    const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
+    const dx = endX - touchStartXRef.current;
+    touchStartXRef.current = null;
+    if (Math.abs(dx) >= 42) {
+      handleStep(dx < 0 ? 1 : -1);
+    }
+  };
+
+  if (!count) return null;
+
+  const activeRealIdx = ((trackIdx % count) + count) % count;
+
+  const handleSelectDot = (targetRealIdx: number) => {
+    if (targetRealIdx === activeRealIdx || count <= 1) return;
+    let delta = targetRealIdx - activeRealIdx;
+    if (delta > count / 2) delta -= count;
+    if (delta < -count / 2) delta += count;
+    goToTrackIdx(trackIdx + delta);
+  };
+
+  // Responsive card width so center card is cleanly spotlighted with side peeks on desktop/tablet
+  const isMobile = viewportWidth > 0 && viewportWidth < 768;
+  const cardWidth =
+    viewportWidth === 0
+      ? 360
+      : isMobile
+        ? Math.max(260, viewportWidth - 16)
+        : Math.min(430, Math.max(300, Math.round(viewportWidth * 0.42)));
+
+  const stepPx = cardWidth + GAP_PX;
+  // Center the active card inside the viewport container
+  const translateX =
+    viewportWidth > 0
+      ? viewportWidth / 2 - (trackIdx * stepPx + cardWidth / 2)
+      : 0;
 
   return (
     <div className={className}>
@@ -124,7 +166,7 @@ export const TestimonialsCarousel: React.FC<TestimonialsCarouselProps> = ({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => handleManualSlide(-1)}
+            onClick={() => handleStep(-1)}
             aria-label="Previous testimonial"
             className="mca-btn-secondary inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full transition hover:-translate-y-px hover:brightness-110"
           >
@@ -153,7 +195,7 @@ export const TestimonialsCarousel: React.FC<TestimonialsCarouselProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => handleManualSlide(1)}
+            onClick={() => handleStep(1)}
             aria-label="Next testimonial"
             className="mca-btn-secondary inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full transition hover:-translate-y-px hover:brightness-110"
           >
@@ -162,46 +204,131 @@ export const TestimonialsCarousel: React.FC<TestimonialsCarouselProps> = ({
         </div>
       </div>
 
+      {/* Continuous Spotlight Track — zero unmounting, zero blinking */}
       <div
-        ref={scrollContainerRef}
-        onMouseEnter={() => setIsHoverPaused(true)}
-        onMouseLeave={() => setIsHoverPaused(false)}
-        onFocus={() => setIsHoverPaused(true)}
-        onBlur={() => setIsHoverPaused(false)}
-        onTouchStart={() => setIsHoverPaused(true)}
-        onTouchEnd={() => setIsHoverPaused(false)}
-        className="mca-testimonial-marquee py-1"
+        ref={viewportRef}
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+        className="relative overflow-hidden py-5"
       >
-        <div ref={trackRef} className="mca-testimonial-track">
-          {[...testimonials, ...testimonials].map((t, idx) => (
-            <article
-              key={`${t.author}-${idx}`}
-              aria-hidden={idx >= testimonials.length}
-              className="flex w-[320px] shrink-0 flex-col justify-between gap-4 rounded-[14px] border border-[var(--border)] bg-[var(--surface)] p-5 sm:w-[350px]"
-            >
-              <div>
-                <span className="mb-2.5 inline-block rounded-full border border-[var(--border-gold)] bg-[rgba(212,175,55,0.16)] px-2.5 py-1 text-[0.72rem] font-bold text-[var(--gold-light)]">
-                  {t.tag}
-                </span>
-                <p className="m-0 text-[0.9rem] text-[var(--text-muted)]">
-                  “{t.text}”
-                </p>
-              </div>
-              <div className="flex items-center gap-3 border-t border-[var(--border)] pt-3">
-                <span className="mca-avatar grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full text-[0.82rem] font-extrabold">
-                  {t.initials || t.author.slice(0, 2).toUpperCase()}
-                </span>
+        <div
+          className="flex items-stretch will-change-transform"
+          style={{
+            gap: `${GAP_PX}px`,
+            transform: `translate3d(${translateX}px, 0, 0)`,
+            transition: animate
+              ? `transform ${TRANSITION_MS}ms cubic-bezier(0.22, 1, 0.36, 1)`
+              : 'none',
+          }}
+        >
+          {extended.map((t, idx) => {
+            const isActive = idx === trackIdx;
+            const realIdx = ((idx % count) + count) % count;
+            return (
+              <article
+                key={`${realIdx}-${idx}`}
+                onClick={!isActive ? () => goToTrackIdx(idx) : undefined}
+                aria-current={isActive ? 'true' : undefined}
+                aria-hidden={idx < count || idx >= count * 2}
+                className={`flex shrink-0 flex-col justify-between gap-4 rounded-2xl border p-5 will-change-transform sm:p-6 ${
+                  isActive
+                    ? 'mca-card-shadow z-10 border-[var(--border-gold)] bg-[var(--surface)] opacity-100 ring-1 ring-[var(--border-gold)]/40'
+                    : 'cursor-pointer border-[var(--border)] bg-[var(--surface)] opacity-45 hover:opacity-75'
+                }`}
+                style={{
+                  width: `${cardWidth}px`,
+                  transform: isMobile
+                    ? isActive
+                      ? 'scale(1)'
+                      : 'scale(0.95)'
+                    : isActive
+                      ? 'scale(1.05)'
+                      : 'scale(0.9)',
+                  transition: animate
+                    ? `transform ${TRANSITION_MS}ms cubic-bezier(0.22, 1, 0.36, 1), opacity ${TRANSITION_MS}ms cubic-bezier(0.22, 1, 0.36, 1), border-color 400ms ease, box-shadow 400ms ease`
+                    : 'none',
+                }}
+              >
                 <div>
-                  <strong className="block text-[0.9rem]">{t.author}</strong>
-                  <small className="text-[0.78rem] text-[var(--text-muted)]">
-                    {t.role}
-                  </small>
+                  <div className="mb-2.5 flex items-start justify-between gap-2">
+                    <span
+                      className={`inline-block rounded-full px-2.5 py-0.5 font-bold transition-colors duration-300 ${
+                        isActive
+                          ? 'border border-[var(--border-gold)] bg-[rgba(212,175,55,0.18)] text-[0.72rem] text-[var(--gold-light)]'
+                          : 'border border-[var(--border)] bg-[var(--bg-alt)] text-[0.68rem] text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {t.tag}
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className={`select-none font-serif text-[2.2rem] leading-[0.65] transition-colors duration-300 ${
+                        isActive
+                          ? 'text-[var(--gold-light)]'
+                          : 'text-[var(--text-muted)]/40'
+                      }`}
+                    >
+                      “
+                    </span>
+                  </div>
+
+                  <p
+                    className={`m-0 text-[0.9rem] leading-relaxed transition-colors duration-300 sm:text-[0.94rem] ${
+                      isActive
+                        ? 'font-medium text-[var(--text)]'
+                        : 'text-[var(--text-muted)]'
+                    }`}
+                  >
+                    “{t.text}”
+                  </p>
                 </div>
-              </div>
-            </article>
-          ))}
+
+                <div className="flex items-center gap-3 border-t border-[var(--border)] pt-3">
+                  <span className="mca-avatar grid h-[40px] w-[40px] shrink-0 place-items-center rounded-full text-[0.84rem] font-extrabold">
+                    {t.initials || t.author.slice(0, 2).toUpperCase()}
+                  </span>
+                  <div className="min-w-0">
+                    <strong className="block truncate text-[0.92rem]">
+                      {t.author}
+                    </strong>
+                    <small className="text-[0.76rem] text-[var(--text-muted)]">
+                      {t.role}
+                    </small>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
         </div>
       </div>
+
+      {/* Pagination Dots */}
+      {count > 1 && (
+        <div
+          className="mt-3 flex flex-wrap items-center justify-center gap-1.5"
+          role="tablist"
+          aria-label="Testimonials navigation"
+        >
+          {testimonials.map((t, idx) => {
+            const selected = idx === activeRealIdx;
+            return (
+              <button
+                key={`${t.author}-dot-${idx}`}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                aria-label={`View testimonial ${idx + 1}: ${t.author}`}
+                onClick={() => handleSelectDot(idx)}
+                className={`h-2 cursor-pointer rounded-full transition-all duration-300 ${
+                  selected
+                    ? 'w-7 bg-[var(--gold)]'
+                    : 'w-2 bg-[var(--text-muted)]/35 hover:bg-[var(--gold-light)]/75'
+                }`}
+              />
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 };
