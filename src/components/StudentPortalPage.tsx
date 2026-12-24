@@ -670,10 +670,7 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                     htmlFor="studentRegEmail"
                     className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
                   >
-                    Email Address{' '}
-                    <span className="text-[0.72rem] font-normal">
-                      (parents can add multiple children after sign-in)
-                    </span>
+                    Email Address
                   </label>
                   <input
                     id="studentRegEmail"
@@ -694,11 +691,11 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                   <div className="mb-3.5">
                     <label
                       htmlFor="studentRegMobile"
-                      className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
+                      className="mb-1.5 block text-[0.84rem] font-semibold leading-snug text-[var(--text-muted)]"
                     >
-                      Mobile Number{' '}
-                      <span className="text-[0.72rem] font-bold text-[var(--gold-light)]">
-                        (Local / PH)
+                      Mobile Number
+                      <span className="block text-[0.72rem] font-bold text-[var(--gold-light)]">
+                        Local / PH
                       </span>
                     </label>
                     <input
@@ -717,11 +714,11 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                   <div className="mb-3.5">
                     <label
                       htmlFor="studentRegWhatsapp"
-                      className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
+                      className="mb-1.5 block text-[0.84rem] font-semibold leading-snug text-[var(--text-muted)]"
                     >
-                      WhatsApp Number{' '}
-                      <span className="text-[0.72rem] font-bold text-[var(--gold-light)]">
-                        (International)
+                      WhatsApp Number
+                      <span className="block text-[0.72rem] font-bold text-[var(--gold-light)]">
+                        International
                       </span>
                     </label>
                     <input
@@ -744,7 +741,7 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                   >
                     Facebook Account / Link{' '}
                     <span className="text-[0.72rem] font-normal">
-                      (optional · for Face-to-Face)
+                      (required for Face-to-Face)
                     </span>
                   </label>
                   <input
@@ -1030,9 +1027,12 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                       <div className="mb-3">
                         <label
                           htmlFor="editStuMobile"
-                          className="mb-1 block text-[0.8rem] font-semibold text-[var(--text-muted)]"
+                          className="mb-1 block text-[0.8rem] font-semibold leading-snug text-[var(--text-muted)]"
                         >
-                          Mobile (Local / PH)
+                          Mobile Number
+                          <span className="block text-[0.7rem] font-bold text-[var(--gold-light)]">
+                            Local / PH
+                          </span>
                         </label>
                         <input
                           id="editStuMobile"
@@ -1050,9 +1050,12 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                       <div className="mb-3">
                         <label
                           htmlFor="editStuWhatsapp"
-                          className="mb-1 block text-[0.8rem] font-semibold text-[var(--text-muted)]"
+                          className="mb-1 block text-[0.8rem] font-semibold leading-snug text-[var(--text-muted)]"
                         >
-                          WhatsApp (International)
+                          WhatsApp Number
+                          <span className="block text-[0.7rem] font-bold text-[var(--gold-light)]">
+                            International
+                          </span>
                         </label>
                         <input
                           id="editStuWhatsapp"
@@ -1074,7 +1077,7 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                       >
                         Facebook Account / Link{' '}
                         <span className="text-[0.7rem] font-normal">
-                          (optional)
+                          (required for Face-to-Face)
                         </span>
                       </label>
                       <input
@@ -1226,6 +1229,15 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                             {isPrimary && (
                               <span className="rounded-full bg-[rgba(212,175,55,0.15)] px-2 py-0.5 text-[0.65rem] font-bold text-[var(--gold-light)]">
                                 Primary
+                              </span>
+                            )}
+                            {learner.isReturningTutee ? (
+                              <span className="rounded-full border border-[rgba(52,211,153,0.35)] bg-[rgba(52,211,153,0.12)] px-2 py-0.5 text-[0.65rem] font-bold text-[var(--green)]">
+                                Returning (-₱500 F2F)
+                              </span>
+                            ) : (
+                              <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[0.65rem] font-semibold text-[var(--text-muted)]">
+                                New Student
                               </span>
                             )}
                           </div>

@@ -136,6 +136,7 @@ interface AdminPageProps {
   onToggleVoucherActive?: (id: string) => void;
   onDeleteVoucher?: (id: string) => void;
   onToggleReturningTutee?: (studentId: string) => void;
+  onToggleChildReturningTutee?: (accountId: string, childId: string) => void;
   onDeleteEnrollee?: (studentId: string) => void;
   onNavigate: (route: RouteId) => void;
 }
@@ -213,6 +214,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   onToggleVoucherActive,
   onDeleteVoucher,
   onToggleReturningTutee,
+  onToggleChildReturningTutee,
   onDeleteEnrollee,
   onNavigate,
 }) => {
@@ -5533,23 +5535,62 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                   )}
                                 </span>
                                 {children.length > 0 && (
-                                  <div className="mt-2 flex flex-wrap gap-1.5">
-                                    {children.map((kid) => {
-                                      const kAge = computeAgeFromBirthdate(
-                                        kid.birthdate,
-                                        getTodayManilaStr()
-                                      );
-                                      return (
-                                        <span
-                                          key={kid.id}
-                                          className="rounded-lg border border-[var(--border)] bg-[var(--bg-alt)] px-2 py-0.5 text-[0.72rem] text-[var(--text)]"
-                                        >
-                                          <strong>{kid.fullName}</strong>
-                                          {kAge ? ` (${kAge})` : ''} ·{' '}
-                                          {kid.level}
-                                        </span>
-                                      );
-                                    })}
+                                  <div className="mt-2.5 space-y-1.5 border-t border-[var(--border)] pt-2">
+                                    <span className="block text-[0.68rem] font-bold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                                      Linked Children (Separate Returning Tutee Status)
+                                    </span>
+                                    <div className="flex flex-col gap-1.5">
+                                      {children.map((kid) => {
+                                        const kAge = computeAgeFromBirthdate(
+                                          kid.birthdate,
+                                          getTodayManilaStr()
+                                        );
+                                        return (
+                                          <div
+                                            key={kid.id}
+                                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-alt)] px-2.5 py-1.5 text-[0.74rem]"
+                                          >
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                              <strong className="text-[var(--text)]">
+                                                {kid.fullName}
+                                              </strong>
+                                              <span className="text-[var(--text-muted)]">
+                                                {kAge ? `Age ${kAge} · ` : ''}
+                                                {kid.level}
+                                              </span>
+                                              {kid.isReturningTutee ? (
+                                                <span className="rounded-full bg-[rgba(52,211,153,0.16)] px-2 py-0.5 text-[0.65rem] font-extrabold text-[var(--green)]">
+                                                  Returning (-₱500)
+                                                </span>
+                                              ) : (
+                                                <span className="rounded-full border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[0.65rem] font-semibold text-[var(--text-muted)]">
+                                                  New Student
+                                                </span>
+                                              )}
+                                            </div>
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                onToggleChildReturningTutee?.(
+                                                  acc.id,
+                                                  kid.id
+                                                )
+                                              }
+                                              className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2.5 py-1 text-[0.7rem] font-bold transition ${
+                                                kid.isReturningTutee
+                                                  ? 'border border-[rgba(52,211,153,0.45)] bg-[rgba(52,211,153,0.14)] text-[var(--green)] hover:brightness-110'
+                                                  : 'mca-btn-secondary'
+                                              }`}
+                                            >
+                                              <UserCheck className="h-3 w-3" />
+                                              {kid.isReturningTutee
+                                                ? 'Verified Returning ✓'
+                                                : 'Mark Returning'}
+                                            </button>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
                                   </div>
                                 )}
                               </div>

@@ -527,6 +527,7 @@ export default function App() {
         fullName: cleanName,
         birthdate: child.birthdate.trim(),
         level: child.level.trim() || 'Zero Knowledge',
+        isReturningTutee: false,
         createdAt: new Date().toLocaleDateString(undefined, {
           month: 'short',
           day: 'numeric',
@@ -862,6 +863,32 @@ export default function App() {
     });
   }, []);
 
+  const handleToggleChildReturningTutee = useCallback(
+    (accountId: string, childId: string) => {
+      setEnrollees((prev) => {
+        const nextList = prev.map((acc) =>
+          acc.id === accountId
+            ? {
+                ...acc,
+                students: (acc.students || []).map((kid) =>
+                  kid.id === childId
+                    ? { ...kid, isReturningTutee: !kid.isReturningTutee }
+                    : kid
+                ),
+              }
+            : acc
+        );
+        try {
+          localStorage.setItem(ENROLLEES_KEY, JSON.stringify(nextList));
+        } catch {
+          // Ignore storage errors
+        }
+        return nextList;
+      });
+    },
+    []
+  );
+
   const handleDeleteEnrollee = useCallback((studentId: string) => {
     setEnrollees((prev) => {
       const nextList = prev.filter((acc) => acc.id !== studentId);
@@ -1037,6 +1064,7 @@ export default function App() {
             onToggleVoucherActive={handleToggleVoucherActive}
             onDeleteVoucher={handleDeleteVoucher}
             onToggleReturningTutee={handleToggleReturningTutee}
+            onToggleChildReturningTutee={handleToggleChildReturningTutee}
             onDeleteEnrollee={handleDeleteEnrollee}
             onNavigate={handleNavigate}
           />

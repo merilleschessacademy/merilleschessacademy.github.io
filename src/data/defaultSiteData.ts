@@ -1310,9 +1310,15 @@ export function getAccountLearners(
     fullName: account.fullName,
     birthdate: account.birthdate || '',
     level: account.level || 'Zero Knowledge',
+    isReturningTutee: Boolean(account.isReturningTutee),
     createdAt: account.createdAt,
   };
-  const extra = Array.isArray(account.students) ? account.students : [];
+  const extra = Array.isArray(account.students)
+    ? account.students.map((kid) => ({
+        ...kid,
+        isReturningTutee: Boolean(kid.isReturningTutee),
+      }))
+    : [];
   return [primary, ...extra];
 }
 

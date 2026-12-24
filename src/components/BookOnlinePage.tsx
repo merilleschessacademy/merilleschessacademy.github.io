@@ -518,7 +518,7 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
   );
   const isF2FVoucherValid = Boolean(f2fVoucherCheck?.valid);
   const isF2FReturningAuto = Boolean(
-    currentStudent?.isReturningTutee && !isF2FVoucherValid && f2fBasePhp !== null
+    activeF2FLearner?.isReturningTutee && !isF2FVoucherValid && f2fBasePhp !== null
   );
   const f2fAutoDiscountPhp = isF2FReturningAuto
     ? f2fPromoRatePhp !== null &&
@@ -2363,7 +2363,8 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                           Verified Returning Tutee Perk Active!
                         </strong>{' '}
                         -₱{f2fDiscountPhp.toLocaleString()} discount is
-                        automatically applied to your account.
+                        automatically applied for{' '}
+                        <strong>{activeF2FLearner?.fullName || 'this student'}</strong>.
                       </span>
                     </div>
                   )}

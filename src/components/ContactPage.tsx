@@ -211,11 +211,11 @@ export const ContactPage: React.FC<ContactPageProps> = ({
               <div className="mb-3.5">
                 <label
                   htmlFor="inqMobile"
-                  className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
+                  className="mb-1.5 block text-[0.84rem] font-semibold leading-snug text-[var(--text-muted)]"
                 >
-                  Mobile Number{' '}
-                  <span className="text-[0.72rem] font-bold text-[var(--gold-light)]">
-                    (Local / PH)
+                  Mobile Number
+                  <span className="block text-[0.72rem] font-bold text-[var(--gold-light)]">
+                    Local / PH
                   </span>
                 </label>
                 <input
@@ -235,11 +235,11 @@ export const ContactPage: React.FC<ContactPageProps> = ({
               <div className="mb-3.5">
                 <label
                   htmlFor="inqWhatsapp"
-                  className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
+                  className="mb-1.5 block text-[0.84rem] font-semibold leading-snug text-[var(--text-muted)]"
                 >
-                  WhatsApp Number{' '}
-                  <span className="text-[0.72rem] font-bold text-[var(--gold-light)]">
-                    (International)
+                  WhatsApp Number
+                  <span className="block text-[0.72rem] font-bold text-[var(--gold-light)]">
+                    International
                   </span>
                 </label>
                 <input

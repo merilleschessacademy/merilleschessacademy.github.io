@@ -251,6 +251,7 @@ export interface LinkedStudentProfile {
   fullName: string;
   birthdate: string;
   level: string;
+  isReturningTutee?: boolean;
   createdAt: string;
 }
 
