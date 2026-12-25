@@ -13,6 +13,7 @@ import type {
   PreparedActionLinks,
   RouteId,
   SiteData,
+  StudentChessRatings,
   StudentInquiry,
   StudentTransaction,
   ThemeMode,
@@ -40,6 +41,62 @@ export const DEFAULT_HOME_PHOTO_PATH =
   './assets/gallery/tournaments/tournaments-1.jpg';
 export const DEFAULT_ABOUT_COACH_PHOTO_PATH =
   './assets/defaults/coach_nezil_portrait.jpg';
+
+export const CHESS_LEVEL_OPTIONS: string[] = [
+  'Zero Knowledge',
+  'Beginner',
+  'Intermediate',
+  'Advanced',
+  'Club Player',
+  'Tournament Player',
+  'Varsity Player',
+  'Rated Player',
+  'Master & Titled Player',
+];
+
+const LEGACY_LEVEL_MAP: Record<string, string> = {
+  'Competitive / Tournament': 'Tournament Player',
+  'Varsity / School Team': 'Varsity Player',
+  'Rated Player (FIDE / NCFP)': 'Rated Player',
+  'Master / Titled Player': 'Master & Titled Player',
+};
+
+export function normalizeChessLevel(raw?: string): string {
+  const clean = (raw || '').trim();
+  if (!clean) return 'Zero Knowledge';
+  return LEGACY_LEVEL_MAP[clean] || clean;
+}
+
+export function cleanStudentRatings(
+  ratings?: StudentChessRatings
+): Required<StudentChessRatings> {
+  return {
+    onlineRapid: (ratings?.onlineRapid || '').trim(),
+    onlineBlitz: (ratings?.onlineBlitz || '').trim(),
+    fideRating: (ratings?.fideRating || '').trim(),
+    ncfpRating: (ratings?.ncfpRating || '').trim(),
+  };
+}
+
+export function formatStudentRatingsSummary(
+  ratings?: StudentChessRatings
+): string {
+  if (!ratings) return '';
+  const parts: string[] = [];
+  if (ratings.onlineRapid?.trim()) {
+    parts.push(`Rapid: ${ratings.onlineRapid.trim()}`);
+  }
+  if (ratings.onlineBlitz?.trim()) {
+    parts.push(`Blitz: ${ratings.onlineBlitz.trim()}`);
+  }
+  if (ratings.fideRating?.trim()) {
+    parts.push(`FIDE: ${ratings.fideRating.trim()}`);
+  }
+  if (ratings.ncfpRating?.trim()) {
+    parts.push(`NCFP: ${ratings.ncfpRating.trim()}`);
+  }
+  return parts.join(' · ');
+}
 
 export const GALLERY_CATEGORY_DEFAULT_PHOTOS: Record<
   GalleryItem['cat'],
@@ -245,7 +302,7 @@ export const DEFAULT_MERCH: MerchItem[] = [
     id: 'm1',
     name: 'MCA Official Sublimated Shirt',
     category: 'Sublimated Shirt',
-    price: '₱450',
+    price: '₱550',
     sizes: 'XS, S, M, L, XL, XXL',
     desc: 'Full-sublimation zippered Merilles Chess Academy shirt featuring the official MCA design. Breathable, vibrant, and ideal for tournaments, training sessions, and everyday wear.',
     status: 'Available',
@@ -1369,6 +1426,8 @@ export function loadInitialSiteData(): SiteData {
                     const primaryDefault = DEFAULT_MERCH[0];
                     const usesLegacyDefaultTee =
                       m.imageDataUrl === './assets/defaults/merch_classic_tee.jpg';
+                    const usesLegacyPrice =
+                      m.id === 'm1' && (!m.price?.trim() || m.price === '₱450');
                     return {
                       ...m,
                       name: hasLegacyCottonCopy
@@ -1381,6 +1440,9 @@ export function loadInitialSiteData(): SiteData {
                         : isPlaceholderCat
                           ? primaryDefault.category
                           : m.category,
+                      price: usesLegacyPrice
+                        ? primaryDefault.price
+                        : m.price,
                       desc:
                         hasLegacyCottonCopy || hasLegacySublimatedCopy
                           ? defaultMatch?.desc || m.desc
@@ -1524,6 +1586,11 @@ export function getAccountLearners(
   const extra = Array.isArray(account.students)
     ? account.students.map((kid) => ({
         ...kid,
+        level: normalizeChessLevel(kid.level),
+        onlineRapid: kid.onlineRapid || '',
+        onlineBlitz: kid.onlineBlitz || '',
+        fideRating: kid.fideRating || '',
+        ncfpRating: kid.ncfpRating || '',
         isReturningTutee: Boolean(kid.isReturningTutee),
       }))
     : [];
@@ -1535,7 +1602,11 @@ export function getAccountLearners(
     id: account.id,
     fullName: account.fullName,
     birthdate: account.birthdate || '',
-    level: account.level || 'Zero Knowledge',
+    level: normalizeChessLevel(account.level),
+    onlineRapid: account.onlineRapid || '',
+    onlineBlitz: account.onlineBlitz || '',
+    fideRating: account.fideRating || '',
+    ncfpRating: account.ncfpRating || '',
     isReturningTutee: Boolean(account.isReturningTutee),
     createdAt: account.createdAt,
   };

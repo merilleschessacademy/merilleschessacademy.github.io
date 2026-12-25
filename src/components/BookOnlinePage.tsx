@@ -24,25 +24,31 @@ import type {
   PaymentSettingsData,
   PreparedActionLinks,
   RouteId,
+  StudentChessRatings,
   StudentTransaction,
   VoucherCode,
 } from '../types';
 import {
+  CHESS_LEVEL_OPTIONS,
   DEFAULT_ENROLLMENT_AVAILABILITY,
   DEFAULT_GCASH_QR_PATH,
   buildActionLinks,
+  cleanStudentRatings,
   computeAgeFromBirthdate,
   formatApproxUsdFromPhp,
   formatBirthdateDisplay,
   formatF2FSlotsLabel,
+  formatStudentRatingsSummary,
   getAccountLearners,
   getF2FTrackSlotInfo,
   getOnlineSlotsForDate,
   getStatusPillClasses,
   getTodayManilaStr,
+  normalizeChessLevel,
   parsePhpNumber,
   validateVoucherCode,
 } from '../data/defaultSiteData';
+import { StudentRatingsFields } from './StudentRatingsFields';
 import { ActionLinksFeedback } from './ActionLinksFeedback';
 
 interface BookOnlinePageProps {
@@ -68,7 +74,12 @@ interface BookOnlinePageProps {
   onBookMultipleSlots?: (bookings: { dateStr: string; slotId: string }[]) => void;
   onIncrementF2FSlot?: (track: F2FTrackKey) => void;
   onRedeemVoucher?: (voucherId: string) => void;
-  onUpdateLearnerLevel?: (accountId: string, learnerId: string, level: string) => void;
+  onUpdateLearnerLevel?: (
+    accountId: string,
+    learnerId: string,
+    level: string,
+    ratings?: StudentChessRatings
+  ) => void;
   onSaveFacebookUrl?: (accountId: string, facebookUrl: string) => void;
   onNavigate?: (route: RouteId) => void;
 }
@@ -329,9 +340,11 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
   );
   const [selectedOnlineLearnerId, setSelectedOnlineLearnerId] = useState('');
   const [onlineChessLevel, setOnlineChessLevel] = useState('Zero Knowledge');
+  const [onlineRatings, setOnlineRatings] = useState<StudentChessRatings>({});
   const [onlineFacebookUrl, setOnlineFacebookUrl] = useState('');
   const [selectedF2FLearnerId, setSelectedF2FLearnerId] = useState('');
   const [f2fChessLevel, setF2fChessLevel] = useState('Zero Knowledge');
+  const [f2fRatings, setF2fRatings] = useState<StudentChessRatings>({});
   const [f2fFacebookUrl, setF2fFacebookUrl] = useState('');
 
   useEffect(() => {
@@ -372,13 +385,25 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
 
   useEffect(() => {
     if (activeOnlineLearner) {
-      setOnlineChessLevel(activeOnlineLearner.level || 'Zero Knowledge');
+      setOnlineChessLevel(normalizeChessLevel(activeOnlineLearner.level));
+      setOnlineRatings({
+        onlineRapid: activeOnlineLearner.onlineRapid || '',
+        onlineBlitz: activeOnlineLearner.onlineBlitz || '',
+        fideRating: activeOnlineLearner.fideRating || '',
+        ncfpRating: activeOnlineLearner.ncfpRating || '',
+      });
     }
   }, [activeOnlineLearner]);
 
   useEffect(() => {
     if (activeF2FLearner) {
-      setF2fChessLevel(activeF2FLearner.level || 'Zero Knowledge');
+      setF2fChessLevel(normalizeChessLevel(activeF2FLearner.level));
+      setF2fRatings({
+        onlineRapid: activeF2FLearner.onlineRapid || '',
+        onlineBlitz: activeF2FLearner.onlineBlitz || '',
+        fideRating: activeF2FLearner.fideRating || '',
+        ncfpRating: activeF2FLearner.ncfpRating || '',
+      });
     }
   }, [activeF2FLearner]);
 
@@ -719,8 +744,16 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
       )
       .join(' | ');
 
-    if (learner && learner.level !== cleanLevel && onUpdateLearnerLevel) {
-      onUpdateLearnerLevel(currentStudent.id, learner.id, cleanLevel);
+    const cleanOnlineRatings = cleanStudentRatings(onlineRatings);
+    const onlineRatingsSummary = formatStudentRatingsSummary(cleanOnlineRatings);
+
+    if (learner && onUpdateLearnerLevel) {
+      onUpdateLearnerLevel(
+        currentStudent.id,
+        learner.id,
+        cleanLevel,
+        cleanOnlineRatings
+      );
     }
     if (
       cleanFb &&
@@ -739,7 +772,7 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
         contact: cleanContact,
         type: 'online',
         title: onlineCls?.title || 'Online 1-on-1 Coaching',
-        details: `${sessionCount} Session${sessionCount > 1 ? 's' : ''}: ${scheduleCompactList} · Birthdate ${cleanBirthdate} (Age ${cleanAge}) · ${cleanLevel}${cleanFb ? ` · FB: ${cleanFb}` : ''}${pkgNote}${voucherNote}${refNote}`,
+        details: `${sessionCount} Session${sessionCount > 1 ? 's' : ''}: ${scheduleCompactList} · Birthdate ${cleanBirthdate} (Age ${cleanAge}) · ${cleanLevel}${onlineRatingsSummary ? ` (${onlineRatingsSummary})` : ''}${cleanFb ? ` · FB: ${cleanFb}` : ''}${pkgNote}${voucherNote}${refNote}`,
         amount: finalAmountLabel,
         paymentMode,
       });
@@ -758,6 +791,7 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
       `Birthdate: ${cleanBirthdate}\n` +
       `Age: ${cleanAge}\n` +
       `Chess Level: ${cleanLevel}\n` +
+      (onlineRatingsSummary ? `Chess Ratings: ${onlineRatingsSummary}\n` : '') +
       (cleanFb ? `Facebook: ${cleanFb}\n` : '') +
       (is10PkgActive ? `Promo: 10-Session Package (-₱1,000 automatic discount)\n` : '') +
       (hasVoucher ? `Promo Code: ${appliedOnlineVoucher!.code} (-₱${onlineVoucherDiscountPhp.toLocaleString()})\n` : '') +
@@ -869,8 +903,16 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
       onRedeemVoucher(appliedF2FVoucher.id);
     }
 
-    if (learner && learner.level !== cleanLevel && onUpdateLearnerLevel) {
-      onUpdateLearnerLevel(currentStudent.id, learner.id, cleanLevel);
+    const cleanF2fRatings = cleanStudentRatings(f2fRatings);
+    const f2fRatingsSummary = formatStudentRatingsSummary(cleanF2fRatings);
+
+    if (learner && onUpdateLearnerLevel) {
+      onUpdateLearnerLevel(
+        currentStudent.id,
+        learner.id,
+        cleanLevel,
+        cleanF2fRatings
+      );
     }
     if (cleanFb && onSaveFacebookUrl && cleanFb !== (currentStudent.facebookUrl || '')) {
       onSaveFacebookUrl(currentStudent.id, cleanFb);
@@ -887,12 +929,14 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
         contact: cleanContact,
         type: 'f2f',
         title: trackTitle,
-        details: `${f2fSchedule.batchTitle} (${activeF2FTrackMode} Sessions) · Birthdate ${cleanBirthdate} (Age ${cleanAge}) · ${cleanLevel} · FB: ${cleanFb}${discountTag ? ` · ${discountTag}` : ''}${refNote}${cleanNotes ? ` · ${cleanNotes}` : ''}`,
+        details: `${f2fSchedule.batchTitle} (${activeF2FTrackMode} Sessions) · Birthdate ${cleanBirthdate} (Age ${cleanAge}) · ${cleanLevel}${f2fRatingsSummary ? ` (${f2fRatingsSummary})` : ''} · FB: ${cleanFb}${discountTag ? ` · ${discountTag}` : ''}${refNote}${cleanNotes ? ` · ${cleanNotes}` : ''}`,
         amount: finalAmountText,
         paymentMode: f2fPaymentMode,
       });
     }
-    const msg = `MCA Face-to-Face Enrollment\nProgram: ${trackTitle} ${trackRate}\nBatch: ${f2fSchedule.batchTitle} (${activeF2FTrackMode} Sessions)\nStudent Name: ${cleanName}\nBirthdate: ${cleanBirthdate}\nAge: ${cleanAge}\nChess Level: ${cleanLevel}\nFacebook: ${cleanFb}${
+    const msg = `MCA Face-to-Face Enrollment\nProgram: ${trackTitle} ${trackRate}\nBatch: ${f2fSchedule.batchTitle} (${activeF2FTrackMode} Sessions)\nStudent Name: ${cleanName}\nBirthdate: ${cleanBirthdate}\nAge: ${cleanAge}\nChess Level: ${cleanLevel}${
+      f2fRatingsSummary ? `\nChess Ratings: ${f2fRatingsSummary}` : ''
+    }\nFacebook: ${cleanFb}${
       discountTag ? `\nDiscount Applied: ${discountTag}\nFinal Total: ${finalAmountText}` : ''
     }\nContact: ${cleanContact}\nPayment Mode: ${f2fPaymentMode}${
       cleanRef ? `\nPayment Ref No.: ${cleanRef}` : ''
@@ -1803,12 +1847,20 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                               onChange={(e) => setOnlineChessLevel(e.target.value)}
                               required
                             >
-                              <option value="Zero Knowledge">Zero Knowledge</option>
-                              <option value="Beginner">Beginner</option>
-                              <option value="Intermediate">Intermediate</option>
-                              <option value="Advanced">Advanced</option>
+                              {CHESS_LEVEL_OPTIONS.map((lvl) => (
+                                <option key={lvl} value={lvl}>
+                                  {lvl}
+                                </option>
+                              ))}
                             </select>
                           </div>
+                          <StudentRatingsFields
+                            idPrefix="enrollOnline"
+                            values={onlineRatings}
+                            onChange={setOnlineRatings}
+                            subtitle="(optional · update if applicable)"
+                            compact
+                          />
                           {!currentStudent.facebookUrl?.trim() && (
                             <div>
                               <label
@@ -2414,12 +2466,20 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                               onChange={(e) => setF2fChessLevel(e.target.value)}
                               required
                             >
-                              <option value="Zero Knowledge">Zero Knowledge</option>
-                              <option value="Beginner">Beginner</option>
-                              <option value="Intermediate">Intermediate</option>
-                              <option value="Advanced">Advanced</option>
+                              {CHESS_LEVEL_OPTIONS.map((lvl) => (
+                                <option key={lvl} value={lvl}>
+                                  {lvl}
+                                </option>
+                              ))}
                             </select>
                           </div>
+                          <StudentRatingsFields
+                            idPrefix="enrollF2f"
+                            values={f2fRatings}
+                            onChange={setF2fRatings}
+                            subtitle="(optional · update if applicable)"
+                            compact
+                          />
                           {!currentStudent.facebookUrl?.trim() && (
                             <div>
                               <label

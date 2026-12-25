@@ -56,7 +56,7 @@ export const WhatsappField: React.FC<WhatsappFieldProps> = ({
   id,
   value,
   onChange,
-  placeholder = 'International number',
+  placeholder = 'Enter number',
 }) => {
   const [selectedCode, setSelectedCode] = React.useState<string>(
     () => parseWhatsappValue(value).code

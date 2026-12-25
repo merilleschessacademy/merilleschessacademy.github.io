@@ -270,7 +270,14 @@ export interface AdminAuth {
 
 export type AccountType = 'student' | 'parent';
 
-export interface LinkedStudentProfile {
+export interface StudentChessRatings {
+  onlineRapid?: string;
+  onlineBlitz?: string;
+  fideRating?: string;
+  ncfpRating?: string;
+}
+
+export interface LinkedStudentProfile extends StudentChessRatings {
   id: string;
   fullName: string;
   birthdate: string;
@@ -279,7 +286,7 @@ export interface LinkedStudentProfile {
   createdAt: string;
 }
 
-export interface EnrolleeAccount {
+export interface EnrolleeAccount extends StudentChessRatings {
   id: string;
   accountType?: AccountType;
   fullName: string;

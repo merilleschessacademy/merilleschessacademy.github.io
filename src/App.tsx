@@ -8,6 +8,7 @@ import type {
   LinkedStudentProfile,
   RouteId,
   SiteData,
+  StudentChessRatings,
   StudentInquiry,
   StudentTransaction,
   ThemeMode,
@@ -32,10 +33,12 @@ import {
   THEME_KEY,
   TRANSACTIONS_KEY,
   VOUCHERS_KEY,
+  cleanStudentRatings,
   dehydrateSiteDataForStorage,
   getEmbeddedStateBundle,
   hydrateSiteDataAssets,
   loadInitialSiteData,
+  normalizeChessLevel,
   resolveEmbeddedAssetUrl,
 } from './data/defaultSiteData';
 import { Header } from './components/Header';
@@ -408,6 +411,10 @@ export default function App() {
       facebookUrl?: string;
       birthdate: string;
       level: string;
+      onlineRapid?: string;
+      onlineBlitz?: string;
+      fideRating?: string;
+      ncfpRating?: string;
     }): { ok: boolean; error?: string } => {
       const exists = enrollees.some(
         (acc) => acc.email.toLowerCase() === payload.email.toLowerCase()
@@ -428,6 +435,7 @@ export default function App() {
         };
       }
       const isParent = payload.accountType === 'parent';
+      const cleanedRatings = cleanStudentRatings(payload);
       const nextAccount: EnrolleeAccount = {
         id: `stu-${Date.now()}`,
         accountType: payload.accountType,
@@ -438,7 +446,11 @@ export default function App() {
         whatsapp: cleanWa,
         facebookUrl: (payload.facebookUrl || '').trim(),
         birthdate: isParent ? '' : payload.birthdate,
-        level: isParent ? '' : payload.level,
+        level: isParent ? '' : normalizeChessLevel(payload.level),
+        onlineRapid: isParent ? '' : cleanedRatings.onlineRapid,
+        onlineBlitz: isParent ? '' : cleanedRatings.onlineBlitz,
+        fideRating: isParent ? '' : cleanedRatings.fideRating,
+        ncfpRating: isParent ? '' : cleanedRatings.ncfpRating,
         isReturningTutee: false,
         students: [],
         createdAt: new Date().toLocaleDateString(undefined, {
@@ -471,6 +483,10 @@ export default function App() {
         facebookUrl?: string;
         birthdate: string;
         level: string;
+        onlineRapid?: string;
+        onlineBlitz?: string;
+        fideRating?: string;
+        ncfpRating?: string;
       }
     ): { ok: boolean; error?: string } => {
       const cleanName = patch.fullName.trim();
@@ -486,6 +502,7 @@ export default function App() {
             'Please provide a Local Mobile (PH) number, WhatsApp (International) number, or both.',
         };
       }
+      const cleanedRatings = cleanStudentRatings(patch);
       setEnrollees((prev) => {
         const nextList = prev.map((acc) => {
           if (acc.id !== studentId) return acc;
@@ -500,7 +517,11 @@ export default function App() {
                 ? patch.facebookUrl.trim()
                 : acc.facebookUrl,
             birthdate: isParent ? '' : patch.birthdate.trim(),
-            level: isParent ? '' : patch.level.trim() || 'Zero Knowledge',
+            level: isParent ? '' : normalizeChessLevel(patch.level),
+            onlineRapid: isParent ? '' : cleanedRatings.onlineRapid,
+            onlineBlitz: isParent ? '' : cleanedRatings.onlineBlitz,
+            fideRating: isParent ? '' : cleanedRatings.fideRating,
+            ncfpRating: isParent ? '' : cleanedRatings.ncfpRating,
           };
         });
         try {
@@ -518,7 +539,15 @@ export default function App() {
   const handleAddChildProfile = useCallback(
     (
       accountId: string,
-      child: { fullName: string; birthdate: string; level: string }
+      child: {
+        fullName: string;
+        birthdate: string;
+        level: string;
+        onlineRapid?: string;
+        onlineBlitz?: string;
+        fideRating?: string;
+        ncfpRating?: string;
+      }
     ): { ok: boolean; error?: string } => {
       const cleanName = child.fullName.trim();
       if (!cleanName) {
@@ -527,11 +556,13 @@ export default function App() {
       if (!child.birthdate.trim()) {
         return { ok: false, error: 'Birthdate is required.' };
       }
+      const cleanedRatings = cleanStudentRatings(child);
       const newChild: LinkedStudentProfile = {
         id: `kid-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         fullName: cleanName,
         birthdate: child.birthdate.trim(),
-        level: child.level.trim() || 'Zero Knowledge',
+        level: normalizeChessLevel(child.level),
+        ...cleanedRatings,
         isReturningTutee: false,
         createdAt: new Date().toLocaleDateString(undefined, {
           month: 'short',
@@ -561,7 +592,15 @@ export default function App() {
     (
       accountId: string,
       childId: string,
-      patch: { fullName: string; birthdate: string; level: string }
+      patch: {
+        fullName: string;
+        birthdate: string;
+        level: string;
+        onlineRapid?: string;
+        onlineBlitz?: string;
+        fideRating?: string;
+        ncfpRating?: string;
+      }
     ): { ok: boolean; error?: string } => {
       const cleanName = patch.fullName.trim();
       if (!cleanName) {
@@ -570,6 +609,7 @@ export default function App() {
       if (!patch.birthdate.trim()) {
         return { ok: false, error: 'Birthdate is required.' };
       }
+      const cleanedRatings = cleanStudentRatings(patch);
       setEnrollees((prev) => {
         const nextList = prev.map((acc) =>
           acc.id === accountId
@@ -581,7 +621,8 @@ export default function App() {
                         ...kid,
                         fullName: cleanName,
                         birthdate: patch.birthdate.trim(),
-                        level: patch.level.trim() || 'Zero Knowledge',
+                        level: normalizeChessLevel(patch.level),
+                        ...cleanedRatings,
                       }
                     : kid
                 ),
@@ -625,19 +666,30 @@ export default function App() {
   );
 
   const handleUpdateLearnerLevel = useCallback(
-    (accountId: string, learnerId: string, level: string) => {
-      const cleanLevel = level.trim();
-      if (!cleanLevel) return;
+    (
+      accountId: string,
+      learnerId: string,
+      level: string,
+      ratings?: StudentChessRatings
+    ) => {
+      const cleanLevel = normalizeChessLevel(level);
+      const cleanedRatings = ratings ? cleanStudentRatings(ratings) : null;
       setEnrollees((prev) => {
         const nextList = prev.map((acc) => {
           if (acc.id !== accountId) return acc;
           if (learnerId === accountId && acc.accountType !== 'parent') {
-            return acc.level === cleanLevel ? acc : { ...acc, level: cleanLevel };
+            return {
+              ...acc,
+              level: cleanLevel,
+              ...(cleanedRatings || {}),
+            };
           }
           return {
             ...acc,
             students: (acc.students || []).map((kid) =>
-              kid.id === learnerId ? { ...kid, level: cleanLevel } : kid
+              kid.id === learnerId
+                ? { ...kid, level: cleanLevel, ...(cleanedRatings || {}) }
+                : kid
             ),
           };
         });

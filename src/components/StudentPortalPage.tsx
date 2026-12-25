@@ -16,23 +16,28 @@ import type {
   ClassProgram,
   EnrolleeAccount,
   RouteId,
+  StudentChessRatings,
   StudentInquiry,
   StudentTransaction,
   TransactionType,
 } from '../types';
 import {
+  CHESS_LEVEL_OPTIONS,
   computeAgeFromBirthdate,
   doesTransactionBelongToStudent,
   formatBirthdateDisplay,
+  formatStudentRatingsSummary,
   formatTransactionDate,
   getAccountLearners,
   getTodayManilaStr,
   getTransactionStatusClasses,
   getTransactionTypeLabel,
   isTransactionPrevious,
+  normalizeChessLevel,
   sanitizeDigitsOnly,
   sanitizePhoneInput,
 } from '../data/defaultSiteData';
+import { StudentRatingsFields } from './StudentRatingsFields';
 import { WhatsappField } from './WhatsappField';
 
 interface StudentPortalPageProps {
@@ -52,6 +57,10 @@ interface StudentPortalPageProps {
     facebookUrl?: string;
     birthdate: string;
     level: string;
+    onlineRapid?: string;
+    onlineBlitz?: string;
+    fideRating?: string;
+    ncfpRating?: string;
   }) => { ok: boolean; error?: string };
   onUpdateProfile?: (
     studentId: string,
@@ -62,16 +71,36 @@ interface StudentPortalPageProps {
       facebookUrl?: string;
       birthdate: string;
       level: string;
+      onlineRapid?: string;
+      onlineBlitz?: string;
+      fideRating?: string;
+      ncfpRating?: string;
     }
   ) => { ok: boolean; error?: string };
   onAddChild?: (
     accountId: string,
-    child: { fullName: string; birthdate: string; level: string }
+    child: {
+      fullName: string;
+      birthdate: string;
+      level: string;
+      onlineRapid?: string;
+      onlineBlitz?: string;
+      fideRating?: string;
+      ncfpRating?: string;
+    }
   ) => { ok: boolean; error?: string };
   onUpdateChild?: (
     accountId: string,
     childId: string,
-    patch: { fullName: string; birthdate: string; level: string }
+    patch: {
+      fullName: string;
+      birthdate: string;
+      level: string;
+      onlineRapid?: string;
+      onlineBlitz?: string;
+      fideRating?: string;
+      ncfpRating?: string;
+    }
   ) => { ok: boolean; error?: string };
   onDeleteChild?: (accountId: string, childId: string) => void;
   onLogout: () => void;
@@ -102,6 +131,7 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
   const [fullName, setFullName] = useState('');
   const [birthdate, setBirthdate] = useState('');
   const [level, setLevel] = useState('Zero Knowledge');
+  const [regRatings, setRegRatings] = useState<StudentChessRatings>({});
   const [mobile, setMobile] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
   const [facebookUrl, setFacebookUrl] = useState('');
@@ -115,6 +145,7 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
   const [editName, setEditName] = useState('');
   const [editBirthdate, setEditBirthdate] = useState('');
   const [editLevel, setEditLevel] = useState('Zero Knowledge');
+  const [editRatings, setEditRatings] = useState<StudentChessRatings>({});
   const [editMobile, setEditMobile] = useState('');
   const [editWhatsapp, setEditWhatsapp] = useState('');
   const [editFacebookUrl, setEditFacebookUrl] = useState('');
@@ -126,6 +157,7 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
   const [childName, setChildName] = useState('');
   const [childBirthdate, setChildBirthdate] = useState('');
   const [childLevel, setChildLevel] = useState('Zero Knowledge');
+  const [childRatings, setChildRatings] = useState<StudentChessRatings>({});
   const [editingChildId, setEditingChildId] = useState<string | null>(null);
   const [confirmDeleteChildId, setConfirmDeleteChildId] = useState<string | null>(null);
   const [childFeedback, setChildFeedback] = useState('');
@@ -163,7 +195,13 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
     if (!currentStudent) return;
     setEditName(currentStudent.fullName || '');
     setEditBirthdate(currentStudent.birthdate || '');
-    setEditLevel(currentStudent.level || 'Zero Knowledge');
+    setEditLevel(normalizeChessLevel(currentStudent.level));
+    setEditRatings({
+      onlineRapid: currentStudent.onlineRapid || '',
+      onlineBlitz: currentStudent.onlineBlitz || '',
+      fideRating: currentStudent.fideRating || '',
+      ncfpRating: currentStudent.ncfpRating || '',
+    });
     setEditMobile(sanitizeDigitsOnly(currentStudent.mobile || ''));
     setEditWhatsapp(sanitizePhoneInput(currentStudent.whatsapp || ''));
     setEditFacebookUrl(currentStudent.facebookUrl || '');
@@ -200,6 +238,10 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
       facebookUrl: editFacebookUrl.trim(),
       birthdate: cleanBirthdate,
       level: isParentAccount ? '' : editLevel,
+      onlineRapid: isParentAccount ? '' : editRatings.onlineRapid,
+      onlineBlitz: isParentAccount ? '' : editRatings.onlineBlitz,
+      fideRating: isParentAccount ? '' : editRatings.fideRating,
+      ncfpRating: isParentAccount ? '' : editRatings.ncfpRating,
     });
     if (res.ok) {
       setProfileError(false);
@@ -217,6 +259,7 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
     setChildName('');
     setChildBirthdate('');
     setChildLevel('Zero Knowledge');
+    setChildRatings({});
     setEditingChildId(null);
     setShowAddChild(false);
   };
@@ -241,11 +284,13 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
           fullName: childName.trim(),
           birthdate: cleanBirthdate,
           level: childLevel,
+          ...childRatings,
         })
       : onAddChild?.(currentStudent.id, {
           fullName: childName.trim(),
           birthdate: cleanBirthdate,
           level: childLevel,
+          ...childRatings,
         });
     if (res && !res.ok) {
       setChildError(true);
@@ -311,6 +356,10 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
       facebookUrl: facebookUrl.trim(),
       birthdate: cleanBirthdate,
       level: isParentReg ? '' : level,
+      onlineRapid: isParentReg ? '' : regRatings.onlineRapid,
+      onlineBlitz: isParentReg ? '' : regRatings.onlineBlitz,
+      fideRating: isParentReg ? '' : regRatings.fideRating,
+      ncfpRating: isParentReg ? '' : regRatings.ncfpRating,
     });
     if (res.ok) {
       setFeedback('');
@@ -318,6 +367,7 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
       setFullName('');
       setBirthdate('');
       setLevel('Zero Knowledge');
+      setRegRatings({});
       setEmail('');
       setPass('');
       setConfirmPass('');
@@ -738,11 +788,19 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                         value={level}
                         onChange={(e) => setLevel(e.target.value)}
                       >
-                        <option value="Zero Knowledge">Zero Knowledge</option>
-                        <option value="Beginner">Beginner</option>
-                        <option value="Intermediate">Intermediate</option>
-                        <option value="Advanced">Advanced</option>
+                        {CHESS_LEVEL_OPTIONS.map((lvl) => (
+                          <option key={lvl} value={lvl}>
+                            {lvl}
+                          </option>
+                        ))}
                       </select>
+                    </div>
+                    <div className="mb-3.5">
+                      <StudentRatingsFields
+                        idPrefix="studentReg"
+                        values={regRatings}
+                        onChange={setRegRatings}
+                      />
                     </div>
                   </>
                 )}
@@ -806,7 +864,7 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                       id="studentRegWhatsapp"
                       value={whatsapp}
                       onChange={setWhatsapp}
-                      placeholder="Select country code & enter number"
+                      placeholder="Enter number"
                     />
                   </div>
                 </div>
@@ -973,7 +1031,15 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                               Chess Level
                             </span>
                             <strong>
-                              {currentStudent.level || 'Not set yet'}
+                              {normalizeChessLevel(currentStudent.level)}
+                            </strong>
+                          </li>
+                          <li className="flex justify-between gap-3 border-b border-[var(--border)] py-2.5">
+                            <span className="text-[var(--text-muted)]">
+                              Chess Ratings
+                            </span>
+                            <strong className="max-w-[60%] text-right">
+                              {formatStudentRatingsSummary(currentStudent) || '—'}
                             </strong>
                           </li>
                         </>
@@ -1112,11 +1178,20 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                             value={editLevel}
                             onChange={(e) => setEditLevel(e.target.value)}
                           >
-                            <option value="Zero Knowledge">Zero Knowledge</option>
-                            <option value="Beginner">Beginner</option>
-                            <option value="Intermediate">Intermediate</option>
-                            <option value="Advanced">Advanced</option>
+                            {CHESS_LEVEL_OPTIONS.map((lvl) => (
+                              <option key={lvl} value={lvl}>
+                                {lvl}
+                              </option>
+                            ))}
                           </select>
+                        </div>
+                        <div className="mb-3">
+                          <StudentRatingsFields
+                            idPrefix="editStu"
+                            values={editRatings}
+                            onChange={setEditRatings}
+                            compact
+                          />
                         </div>
                       </>
                     )}
@@ -1158,7 +1233,7 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                           id="editStuWhatsapp"
                           value={editWhatsapp}
                           onChange={setEditWhatsapp}
-                          placeholder="Select country code & enter number"
+                          placeholder="Enter number"
                         />
                       </div>
                     </div>
@@ -1361,9 +1436,14 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                           <p className="mb-0 mt-1 text-[0.78rem] text-[var(--text-muted)]">
                             Level:{' '}
                             <strong className="text-[var(--gold-light)]">
-                              {learner.level || 'Zero Knowledge'}
+                              {normalizeChessLevel(learner.level)}
                             </strong>
                           </p>
+                          {formatStudentRatingsSummary(learner) && (
+                            <p className="mb-0 mt-0.5 text-[0.74rem] text-[var(--text-muted)]">
+                              {formatStudentRatingsSummary(learner)}
+                            </p>
+                          )}
                         </div>
                         {!isPrimary && (
                           <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-2.5">
@@ -1373,7 +1453,13 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                                 setEditingChildId(learner.id);
                                 setChildName(learner.fullName);
                                 setChildBirthdate(learner.birthdate || '');
-                                setChildLevel(learner.level || 'Zero Knowledge');
+                                setChildLevel(normalizeChessLevel(learner.level));
+                                setChildRatings({
+                                  onlineRapid: learner.onlineRapid || '',
+                                  onlineBlitz: learner.onlineBlitz || '',
+                                  fideRating: learner.fideRating || '',
+                                  ncfpRating: learner.ncfpRating || '',
+                                });
                                 setChildFeedback('');
                                 setShowAddChild(true);
                               }}
@@ -1497,12 +1583,21 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                           value={childLevel}
                           onChange={(e) => setChildLevel(e.target.value)}
                         >
-                          <option value="Zero Knowledge">Zero Knowledge</option>
-                          <option value="Beginner">Beginner</option>
-                          <option value="Intermediate">Intermediate</option>
-                          <option value="Advanced">Advanced</option>
+                          {CHESS_LEVEL_OPTIONS.map((lvl) => (
+                            <option key={lvl} value={lvl}>
+                              {lvl}
+                            </option>
+                          ))}
                         </select>
                       </div>
+                    </div>
+                    <div className="mt-3">
+                      <StudentRatingsFields
+                        idPrefix="child"
+                        values={childRatings}
+                        onChange={setChildRatings}
+                        compact
+                      />
                     </div>
                     <div className="mt-3.5 flex flex-wrap gap-2">
                       <button

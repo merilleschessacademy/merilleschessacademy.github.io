@@ -82,6 +82,7 @@ import {
   dehydrateSiteDataForStorage,
   formatBirthdateDisplay,
   formatOnlineDaysLabel,
+  formatStudentRatingsSummary,
   formatTime24To12Pht,
   formatTransactionDate,
   generateUniqueVoucherCode,
@@ -94,6 +95,7 @@ import {
   getVoucherScopeLabel,
   isTransactionPrevious,
   normalizeAssetKey,
+  normalizeChessLevel,
   resolveEmbeddedAssetUrl,
 } from '../data/defaultSiteData';
 
@@ -5602,7 +5604,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                   )}
                                   {!isParentAcc && acc.level && (
                                     <span className="rounded-full border border-[var(--border-gold)] bg-[rgba(212,175,55,0.12)] px-2 py-0.5 text-[0.68rem] font-bold text-[var(--gold-light)]">
-                                      {acc.level}
+                                      {normalizeChessLevel(acc.level)}
                                     </span>
                                   )}
                                   {children.length > 0 && (
@@ -5638,6 +5640,14 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                     </>
                                   ) : (
                                     <span>Account creator (discounts apply only to added children)</span>
+                                  )}
+                                  {!isParentAcc && formatStudentRatingsSummary(acc) && (
+                                    <>
+                                      {' · '}
+                                      <strong className="text-[var(--gold-light)]">
+                                        {formatStudentRatingsSummary(acc)}
+                                      </strong>
+                                    </>
                                   )}
                                   {acc.facebookUrl && (
                                     <>
@@ -5677,7 +5687,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                               </strong>
                                               <span className="text-[var(--text-muted)]">
                                                 {kAge ? `Age ${kAge} · ` : ''}
-                                                {kid.level}
+                                                {normalizeChessLevel(kid.level)}
+                                                {formatStudentRatingsSummary(kid)
+                                                  ? ` · ${formatStudentRatingsSummary(kid)}`
+                                                  : ''}
                                               </span>
                                               {kid.isReturningTutee ? (
                                                 <span className="rounded-full bg-[rgba(52,211,153,0.16)] px-2 py-0.5 text-[0.65rem] font-extrabold text-[var(--green)]">
