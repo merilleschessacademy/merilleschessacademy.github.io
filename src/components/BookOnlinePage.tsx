@@ -322,12 +322,14 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
   const [copiedPayKey, setCopiedPayKey] = useState('');
 
   // Multi-child / learner selection + editable chess level & F2F Facebook link
+  const isParentAccount = currentStudent?.accountType === 'parent';
   const accountLearners = useMemo(
     () => getAccountLearners(currentStudent),
     [currentStudent]
   );
   const [selectedOnlineLearnerId, setSelectedOnlineLearnerId] = useState('');
   const [onlineChessLevel, setOnlineChessLevel] = useState('Zero Knowledge');
+  const [onlineFacebookUrl, setOnlineFacebookUrl] = useState('');
   const [selectedF2FLearnerId, setSelectedF2FLearnerId] = useState('');
   const [f2fChessLevel, setF2fChessLevel] = useState('Zero Knowledge');
   const [f2fFacebookUrl, setF2fFacebookUrl] = useState('');
@@ -348,6 +350,7 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
         learners.some((l) => l.id === prev) ? prev : defaultLearner.id
       );
     }
+    setOnlineFacebookUrl((prev) => prev || currentStudent.facebookUrl || '');
     setF2fFacebookUrl((prev) => prev || currentStudent.facebookUrl || '');
   }, [currentStudent]);
 
@@ -649,10 +652,19 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
       return;
     }
     const learner = activeOnlineLearner;
-    const cleanName = (learner?.fullName || currentStudent.fullName).trim();
-    const cleanBirthdate = (learner?.birthdate || '').trim();
+    if (!learner) {
+      setErrorMsg(
+        'Please add a child’s profile under My Account first before enrolling.'
+      );
+      setActionLinks(null);
+      return;
+    }
+    const cleanName = learner.fullName.trim();
+    const cleanBirthdate = (learner.birthdate || '').trim();
     const cleanAge = computeAgeFromBirthdate(cleanBirthdate, todayManilaStr);
     const cleanLevel = onlineChessLevel.trim() || 'Zero Knowledge';
+    const cleanFb =
+      (currentStudent.facebookUrl || '').trim() || onlineFacebookUrl.trim();
     const cleanContact =
       currentStudent.whatsapp ||
       currentStudent.mobile ||
@@ -710,6 +722,13 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
     if (learner && learner.level !== cleanLevel && onUpdateLearnerLevel) {
       onUpdateLearnerLevel(currentStudent.id, learner.id, cleanLevel);
     }
+    if (
+      cleanFb &&
+      onSaveFacebookUrl &&
+      cleanFb !== (currentStudent.facebookUrl || '')
+    ) {
+      onSaveFacebookUrl(currentStudent.id, cleanFb);
+    }
 
     if (onAddTransaction) {
       onAddTransaction({
@@ -720,7 +739,7 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
         contact: cleanContact,
         type: 'online',
         title: onlineCls?.title || 'Online 1-on-1 Coaching',
-        details: `${sessionCount} Session${sessionCount > 1 ? 's' : ''}: ${scheduleCompactList} · Birthdate ${cleanBirthdate} (Age ${cleanAge}) · ${cleanLevel}${pkgNote}${voucherNote}${refNote}`,
+        details: `${sessionCount} Session${sessionCount > 1 ? 's' : ''}: ${scheduleCompactList} · Birthdate ${cleanBirthdate} (Age ${cleanAge}) · ${cleanLevel}${cleanFb ? ` · FB: ${cleanFb}` : ''}${pkgNote}${voucherNote}${refNote}`,
         amount: finalAmountLabel,
         paymentMode,
       });
@@ -739,6 +758,7 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
       `Birthdate: ${cleanBirthdate}\n` +
       `Age: ${cleanAge}\n` +
       `Chess Level: ${cleanLevel}\n` +
+      (cleanFb ? `Facebook: ${cleanFb}\n` : '') +
       (is10PkgActive ? `Promo: 10-Session Package (-₱1,000 automatic discount)\n` : '') +
       (hasVoucher ? `Promo Code: ${appliedOnlineVoucher!.code} (-₱${onlineVoucherDiscountPhp.toLocaleString()})\n` : '') +
       `Rate: ${finalAmountLabel}\n` +
@@ -793,11 +813,18 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
       ? `${selectedF2FCls.rate} ${selectedF2FCls.rateSub}`
       : '';
     const learner = activeF2FLearner;
-    const cleanName = (learner?.fullName || currentStudent.fullName).trim();
-    const cleanBirthdate = (learner?.birthdate || '').trim();
+    if (!learner) {
+      setF2fErrorMsg(
+        'Please add a child’s profile under My Account first before enrolling.'
+      );
+      setF2fActionLinks(null);
+      return;
+    }
+    const cleanName = learner.fullName.trim();
+    const cleanBirthdate = (learner.birthdate || '').trim();
     const cleanAge = computeAgeFromBirthdate(cleanBirthdate, todayManilaStr);
     const cleanLevel = f2fChessLevel.trim() || 'Zero Knowledge';
-    const cleanFb = f2fFacebookUrl.trim();
+    const cleanFb = (currentStudent.facebookUrl || '').trim() || f2fFacebookUrl.trim();
     const cleanContact =
       currentStudent.mobile ||
       currentStudent.whatsapp ||
@@ -814,7 +841,7 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
     }
     if (!cleanFb) {
       setF2fErrorMsg(
-        'Please enter your Facebook account or profile link for Face-to-Face coordination.'
+        'Please enter your Facebook account or profile link so we can add you to the Face-to-Face GC for announcements.'
       );
       setF2fActionLinks(null);
       return;
@@ -1635,119 +1662,184 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                         onClick={() => onNavigate?.('student')}
                         className="cursor-pointer bg-transparent p-0 text-[0.74rem] font-bold text-[var(--gold-light)] underline hover:brightness-110"
                       >
-                        {accountLearners.length > 1
-                          ? 'Manage Family / Profile'
-                          : '+ Add Child / Edit Profile'}
+                        {isParentAccount
+                          ? 'Manage Children'
+                          : accountLearners.length > 1
+                            ? 'Manage Family / Profile'
+                            : 'Edit Profile'}
                       </button>
                     </div>
 
-                    {accountLearners.length > 1 && (
-                      <div className="mb-3">
-                        <label
-                          htmlFor="onlineSelectLearner"
-                          className="mb-1 block text-[0.78rem] font-semibold text-[var(--text-muted)]"
+                    {isParentAccount && accountLearners.length === 0 ? (
+                      <div className="rounded-lg border border-dashed border-[var(--border-gold)] bg-[var(--surface)] p-3.5 text-center">
+                        <p className="m-0 text-[0.84rem] font-semibold text-[var(--text)]">
+                          Please add your child&apos;s profile first.
+                        </p>
+                        <p className="mb-3 mt-1 text-[0.76rem] text-[var(--text-muted)]">
+                          Parent accounts manage enrollments for children — the
+                          parent creator cannot be enrolled directly.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => onNavigate?.('student')}
+                          className="mca-btn-primary cursor-pointer rounded-lg px-4 py-2 text-[0.8rem] font-bold"
                         >
-                          Select Student to Enroll
-                        </label>
-                        <select
-                          id="onlineSelectLearner"
-                          className="mca-input py-2 text-[0.86rem]"
-                          value={activeOnlineLearner?.id || ''}
-                          onChange={(e) =>
-                            setSelectedOnlineLearnerId(e.target.value)
-                          }
-                        >
-                          {accountLearners.map((l) => {
-                            const lAge = computeAgeFromBirthdate(
-                              l.birthdate,
-                              todayManilaStr
-                            );
-                            return (
-                              <option key={l.id} value={l.id}>
-                                {l.fullName}
-                                {lAge ? ` (Age ${lAge})` : ''}
-                              </option>
-                            );
-                          })}
-                        </select>
+                          Add Child in My Account →
+                        </button>
                       </div>
-                    )}
-
-                    {(() => {
-                      const lAge = activeOnlineLearner?.birthdate
-                        ? computeAgeFromBirthdate(
-                            activeOnlineLearner.birthdate,
-                            todayManilaStr
-                          )
-                        : '';
-                      const lBirth = formatBirthdateDisplay(
-                        activeOnlineLearner?.birthdate
-                      );
-                      return (
-                        <>
-                          <div className="space-y-1 text-[0.83rem]">
-                            <div className="flex justify-between gap-2">
-                              <span className="text-[var(--text-muted)]">
-                                Name
-                              </span>
-                              <strong className="text-right text-[var(--text)]">
-                                {activeOnlineLearner?.fullName ||
-                                  currentStudent.fullName}
-                              </strong>
-                            </div>
-                            <div className="flex justify-between gap-2">
-                              <span className="text-[var(--text-muted)]">
-                                Birthdate / Age
-                              </span>
-                              <strong className="text-right text-[var(--text)]">
-                                {activeOnlineLearner?.birthdate && lAge
-                                  ? `${lBirth || activeOnlineLearner.birthdate} (${lAge} yrs old)`
-                                  : 'Missing — please update'}
-                              </strong>
-                            </div>
-                            <div className="flex justify-between gap-2">
-                              <span className="text-[var(--text-muted)]">
-                                Contact
-                              </span>
-                              <strong className="text-right text-[var(--text)]">
-                                {accountContactDisplay}
-                              </strong>
-                            </div>
+                    ) : (
+                      <>
+                        {(accountLearners.length > 1 ||
+                          (isParentAccount && accountLearners.length > 0)) && (
+                          <div className="mb-3">
+                            <label
+                              htmlFor="onlineSelectLearner"
+                              className="mb-1 block text-[0.78rem] font-semibold text-[var(--text-muted)]"
+                            >
+                              {isParentAccount
+                                ? 'Select Child to Enroll'
+                                : 'Select Student to Enroll'}
+                            </label>
+                            <select
+                              id="onlineSelectLearner"
+                              className="mca-input py-2 text-[0.86rem]"
+                              value={activeOnlineLearner?.id || ''}
+                              onChange={(e) =>
+                                setSelectedOnlineLearnerId(e.target.value)
+                              }
+                            >
+                              {accountLearners.map((l) => {
+                                const lAge = computeAgeFromBirthdate(
+                                  l.birthdate,
+                                  todayManilaStr
+                                );
+                                return (
+                                  <option key={l.id} value={l.id}>
+                                    {l.fullName}
+                                    {lAge ? ` (Age ${lAge})` : ''}
+                                  </option>
+                                );
+                              })}
+                            </select>
                           </div>
-                          {(!activeOnlineLearner?.birthdate || !lAge) && (
-                            <p className="mb-0 mt-2.5 rounded-lg border border-[rgba(251,191,36,0.35)] bg-[rgba(251,191,36,0.1)] px-2.5 py-1.5 text-[0.76rem] text-[var(--amber)]">
-                              Please add a birthdate in{' '}
-                              <strong>My Account</strong> once so age
-                              auto-computes on every enrollment.
-                            </p>
-                          )}
-                        </>
-                      );
-                    })()}
+                        )}
 
-                    <div className="mt-3 border-t border-[var(--border)] pt-3">
-                      <label
-                        htmlFor="onlineCurrentLevel"
-                        className="mb-1 block text-[0.78rem] font-semibold text-[var(--text-muted)]"
-                      >
-                        Current Chess Level{' '}
-                        <span className="text-[0.7rem] font-normal">
-                          (update if changed)
-                        </span>
-                      </label>
-                      <select
-                        id="onlineCurrentLevel"
-                        className="mca-input py-2 text-[0.86rem]"
-                        value={onlineChessLevel}
-                        onChange={(e) => setOnlineChessLevel(e.target.value)}
-                        required
-                      >
-                        <option value="Zero Knowledge">Zero Knowledge</option>
-                        <option value="Beginner">Beginner</option>
-                        <option value="Intermediate">Intermediate</option>
-                        <option value="Advanced">Advanced</option>
-                      </select>
-                    </div>
+                        {(() => {
+                          const lAge = activeOnlineLearner?.birthdate
+                            ? computeAgeFromBirthdate(
+                                activeOnlineLearner.birthdate,
+                                todayManilaStr
+                              )
+                            : '';
+                          const lBirth = formatBirthdateDisplay(
+                            activeOnlineLearner?.birthdate
+                          );
+                          return (
+                            <>
+                              <div className="space-y-1 text-[0.83rem]">
+                                <div className="flex justify-between gap-2">
+                                  <span className="text-[var(--text-muted)]">
+                                    Name
+                                  </span>
+                                  <strong className="text-right text-[var(--text)]">
+                                    {activeOnlineLearner?.fullName}
+                                  </strong>
+                                </div>
+                                <div className="flex justify-between gap-2">
+                                  <span className="text-[var(--text-muted)]">
+                                    Birthdate / Age
+                                  </span>
+                                  <strong className="text-right text-[var(--text)]">
+                                    {activeOnlineLearner?.birthdate && lAge
+                                      ? `${lBirth || activeOnlineLearner.birthdate} (${lAge} yrs old)`
+                                      : 'Missing — please update'}
+                                  </strong>
+                                </div>
+                                <div className="flex justify-between gap-2">
+                                  <span className="text-[var(--text-muted)]">
+                                    Contact
+                                  </span>
+                                  <strong className="text-right text-[var(--text)]">
+                                    {accountContactDisplay}
+                                  </strong>
+                                </div>
+                                {currentStudent.facebookUrl?.trim() && (
+                                  <div className="flex justify-between gap-2">
+                                    <span className="text-[var(--text-muted)]">
+                                      Facebook
+                                    </span>
+                                    <strong className="max-w-[65%] truncate text-right text-[var(--text)]">
+                                      {currentStudent.facebookUrl.trim()}
+                                    </strong>
+                                  </div>
+                                )}
+                              </div>
+                              {(!activeOnlineLearner?.birthdate || !lAge) && (
+                                <p className="mb-0 mt-2.5 rounded-lg border border-[rgba(251,191,36,0.35)] bg-[rgba(251,191,36,0.1)] px-2.5 py-1.5 text-[0.76rem] text-[var(--amber)]">
+                                  Please add a birthdate in{' '}
+                                  <strong>My Account</strong> once so age
+                                  auto-computes on every enrollment.
+                                </p>
+                              )}
+                            </>
+                          );
+                        })()}
+
+                        <div className="mt-3 space-y-3 border-t border-[var(--border)] pt-3">
+                          <div>
+                            <label
+                              htmlFor="onlineCurrentLevel"
+                              className="mb-1 block text-[0.78rem] font-semibold text-[var(--text-muted)]"
+                            >
+                              Current Chess Level{' '}
+                              <span className="text-[0.7rem] font-normal">
+                                (update if changed)
+                              </span>
+                            </label>
+                            <select
+                              id="onlineCurrentLevel"
+                              className="mca-input py-2 text-[0.86rem]"
+                              value={onlineChessLevel}
+                              onChange={(e) => setOnlineChessLevel(e.target.value)}
+                              required
+                            >
+                              <option value="Zero Knowledge">Zero Knowledge</option>
+                              <option value="Beginner">Beginner</option>
+                              <option value="Intermediate">Intermediate</option>
+                              <option value="Advanced">Advanced</option>
+                            </select>
+                          </div>
+                          {!currentStudent.facebookUrl?.trim() && (
+                            <div>
+                              <label
+                                htmlFor="onlineFacebookUrl"
+                                className="mb-1 block text-[0.78rem] font-semibold text-[var(--text-muted)]"
+                              >
+                                Facebook Account / Profile Link{' '}
+                                <span className="text-[0.68rem] font-normal text-[var(--gold-light)]">
+                                  (optional · recommended for GC)
+                                </span>
+                              </label>
+                              <input
+                                id="onlineFacebookUrl"
+                                type="text"
+                                className="mca-input py-2 text-[0.86rem]"
+                                placeholder="facebook.com/yourprofile or Messenger name"
+                                value={onlineFacebookUrl}
+                                onChange={(e) =>
+                                  setOnlineFacebookUrl(e.target.value)
+                                }
+                              />
+                              <p className="mb-0 mt-1 text-[0.68rem] text-[var(--text-muted)]">
+                                Optional for Online — if you use Facebook
+                                (especially PH students), please add it so we
+                                can add you to the GC for updates.
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    )}
                   </div>
                 ) : (
                   <div className="mb-4 rounded-xl border border-dashed border-[var(--border-gold)] bg-[var(--bg-alt)] p-4 text-center">
@@ -1885,16 +1977,22 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                   <>
                     <button
                       type="submit"
-                      disabled={!isOnlineOpen || sessionCount === 0}
+                      disabled={
+                        !isOnlineOpen ||
+                        sessionCount === 0 ||
+                        !activeOnlineLearner
+                      }
                       className={`mca-btn-primary w-full rounded-[10px] px-4 py-3 text-[0.9rem] font-bold transition ${
-                        sessionCount === 0
+                        sessionCount === 0 || !activeOnlineLearner
                           ? 'cursor-not-allowed opacity-60'
                           : 'cursor-pointer hover:-translate-y-px hover:brightness-105'
                       }`}
                     >
-                      {sessionCount === 0
-                        ? 'Select Schedule on Calendar First'
-                        : `Pay & Confirm ${sessionCount} ${sessionCount === 1 ? 'Session' : 'Sessions'}`}
+                      {!activeOnlineLearner
+                        ? 'Add a Child in My Account First'
+                        : sessionCount === 0
+                          ? 'Select Schedule on Calendar First'
+                          : `Pay & Confirm ${sessionCount} ${sessionCount === 1 ? 'Session' : 'Sessions'}`}
                     </button>
                     <p className="mb-0 mt-2 text-center text-[0.76rem] text-[var(--text-muted)]">
                       Saved automatically to your{' '}
@@ -2174,138 +2272,183 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                         onClick={() => onNavigate?.('student')}
                         className="cursor-pointer bg-transparent p-0 text-[0.74rem] font-bold text-[var(--gold-light)] underline hover:brightness-110"
                       >
-                        {accountLearners.length > 1
-                          ? 'Manage Family / Profile'
-                          : '+ Add Child / Edit Profile'}
+                        {isParentAccount
+                          ? 'Manage Children'
+                          : accountLearners.length > 1
+                            ? 'Manage Family / Profile'
+                            : 'Edit Profile'}
                       </button>
                     </div>
 
-                    {accountLearners.length > 1 && (
-                      <div className="mb-3">
-                        <label
-                          htmlFor="f2fSelectLearner"
-                          className="mb-1 block text-[0.78rem] font-semibold text-[var(--text-muted)]"
+                    {isParentAccount && accountLearners.length === 0 ? (
+                      <div className="rounded-lg border border-dashed border-[var(--border-gold)] bg-[var(--surface)] p-3.5 text-center">
+                        <p className="m-0 text-[0.84rem] font-semibold text-[var(--text)]">
+                          Please add your child&apos;s profile first.
+                        </p>
+                        <p className="mb-3 mt-1 text-[0.76rem] text-[var(--text-muted)]">
+                          Parent accounts manage enrollments for children — the
+                          parent creator cannot be enrolled or receive student
+                          discounts.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => onNavigate?.('student')}
+                          className="mca-btn-primary cursor-pointer rounded-lg px-4 py-2 text-[0.8rem] font-bold"
                         >
-                          Select Student to Enroll
-                        </label>
-                        <select
-                          id="f2fSelectLearner"
-                          className="mca-input py-2 text-[0.86rem]"
-                          value={activeF2FLearner?.id || ''}
-                          onChange={(e) =>
-                            setSelectedF2FLearnerId(e.target.value)
-                          }
-                        >
-                          {accountLearners.map((l) => {
-                            const lAge = computeAgeFromBirthdate(
-                              l.birthdate,
-                              todayManilaStr
-                            );
-                            return (
-                              <option key={l.id} value={l.id}>
-                                {l.fullName}
-                                {lAge ? ` (Age ${lAge})` : ''}
-                              </option>
-                            );
-                          })}
-                        </select>
+                          Add Child in My Account →
+                        </button>
                       </div>
-                    )}
-
-                    {(() => {
-                      const lAge = activeF2FLearner?.birthdate
-                        ? computeAgeFromBirthdate(
-                            activeF2FLearner.birthdate,
-                            todayManilaStr
-                          )
-                        : '';
-                      const lBirth = formatBirthdateDisplay(
-                        activeF2FLearner?.birthdate
-                      );
-                      return (
-                        <>
-                          <div className="space-y-1 text-[0.83rem]">
-                            <div className="flex justify-between gap-2">
-                              <span className="text-[var(--text-muted)]">
-                                Name
-                              </span>
-                              <strong className="text-right text-[var(--text)]">
-                                {activeF2FLearner?.fullName ||
-                                  currentStudent.fullName}
-                              </strong>
-                            </div>
-                            <div className="flex justify-between gap-2">
-                              <span className="text-[var(--text-muted)]">
-                                Birthdate / Age
-                              </span>
-                              <strong className="text-right text-[var(--text)]">
-                                {activeF2FLearner?.birthdate && lAge
-                                  ? `${lBirth || activeF2FLearner.birthdate} (${lAge} yrs old)`
-                                  : 'Missing — please update'}
-                              </strong>
-                            </div>
-                            <div className="flex justify-between gap-2">
-                              <span className="text-[var(--text-muted)]">
-                                Contact
-                              </span>
-                              <strong className="text-right text-[var(--text)]">
-                                {accountContactDisplay}
-                              </strong>
-                            </div>
+                    ) : (
+                      <>
+                        {(accountLearners.length > 1 ||
+                          (isParentAccount && accountLearners.length > 0)) && (
+                          <div className="mb-3">
+                            <label
+                              htmlFor="f2fSelectLearner"
+                              className="mb-1 block text-[0.78rem] font-semibold text-[var(--text-muted)]"
+                            >
+                              {isParentAccount
+                                ? 'Select Child to Enroll'
+                                : 'Select Student to Enroll'}
+                            </label>
+                            <select
+                              id="f2fSelectLearner"
+                              className="mca-input py-2 text-[0.86rem]"
+                              value={activeF2FLearner?.id || ''}
+                              onChange={(e) =>
+                                setSelectedF2FLearnerId(e.target.value)
+                              }
+                            >
+                              {accountLearners.map((l) => {
+                                const lAge = computeAgeFromBirthdate(
+                                  l.birthdate,
+                                  todayManilaStr
+                                );
+                                return (
+                                  <option key={l.id} value={l.id}>
+                                    {l.fullName}
+                                    {lAge ? ` (Age ${lAge})` : ''}
+                                  </option>
+                                );
+                              })}
+                            </select>
                           </div>
-                          {(!activeF2FLearner?.birthdate || !lAge) && (
-                            <p className="mb-0 mt-2.5 rounded-lg border border-[rgba(251,191,36,0.35)] bg-[rgba(251,191,36,0.1)] px-2.5 py-1.5 text-[0.76rem] text-[var(--amber)]">
-                              Please add a birthdate in{' '}
-                              <strong>My Account</strong> once so age
-                              auto-computes on every enrollment.
-                            </p>
-                          )}
-                        </>
-                      );
-                    })()}
+                        )}
 
-                    <div className="mt-3 space-y-3 border-t border-[var(--border)] pt-3">
-                      <div>
-                        <label
-                          htmlFor="f2fCurrentLevel"
-                          className="mb-1 block text-[0.78rem] font-semibold text-[var(--text-muted)]"
-                        >
-                          Current Chess Level{' '}
-                          <span className="text-[0.7rem] font-normal">
-                            (update if changed)
-                          </span>
-                        </label>
-                        <select
-                          id="f2fCurrentLevel"
-                          className="mca-input py-2 text-[0.86rem]"
-                          value={f2fChessLevel}
-                          onChange={(e) => setF2fChessLevel(e.target.value)}
-                          required
-                        >
-                          <option value="Zero Knowledge">Zero Knowledge</option>
-                          <option value="Beginner">Beginner</option>
-                          <option value="Intermediate">Intermediate</option>
-                          <option value="Advanced">Advanced</option>
-                        </select>
-                      </div>
-                      <div>
-                        <label
-                          htmlFor="f2fFacebookUrl"
-                          className="mb-1 block text-[0.78rem] font-semibold text-[var(--text-muted)]"
-                        >
-                          Facebook Account / Profile Link
-                        </label>
-                        <input
-                          id="f2fFacebookUrl"
-                          type="text"
-                          className="mca-input py-2 text-[0.86rem]"
-                          required
-                          placeholder="facebook.com/yourprofile or Messenger name"
-                          value={f2fFacebookUrl}
-                          onChange={(e) => setF2fFacebookUrl(e.target.value)}
-                        />
-                      </div>
-                    </div>
+                        {(() => {
+                          const lAge = activeF2FLearner?.birthdate
+                            ? computeAgeFromBirthdate(
+                                activeF2FLearner.birthdate,
+                                todayManilaStr
+                              )
+                            : '';
+                          const lBirth = formatBirthdateDisplay(
+                            activeF2FLearner?.birthdate
+                          );
+                          return (
+                            <>
+                              <div className="space-y-1 text-[0.83rem]">
+                                <div className="flex justify-between gap-2">
+                                  <span className="text-[var(--text-muted)]">
+                                    Name
+                                  </span>
+                                  <strong className="text-right text-[var(--text)]">
+                                    {activeF2FLearner?.fullName}
+                                  </strong>
+                                </div>
+                                <div className="flex justify-between gap-2">
+                                  <span className="text-[var(--text-muted)]">
+                                    Birthdate / Age
+                                  </span>
+                                  <strong className="text-right text-[var(--text)]">
+                                    {activeF2FLearner?.birthdate && lAge
+                                      ? `${lBirth || activeF2FLearner.birthdate} (${lAge} yrs old)`
+                                      : 'Missing — please update'}
+                                  </strong>
+                                </div>
+                                <div className="flex justify-between gap-2">
+                                  <span className="text-[var(--text-muted)]">
+                                    Contact
+                                  </span>
+                                  <strong className="text-right text-[var(--text)]">
+                                    {accountContactDisplay}
+                                  </strong>
+                                </div>
+                                {currentStudent.facebookUrl?.trim() && (
+                                  <div className="flex justify-between gap-2">
+                                    <span className="text-[var(--text-muted)]">
+                                      Facebook
+                                    </span>
+                                    <strong className="max-w-[65%] truncate text-right text-[var(--text)]">
+                                      {currentStudent.facebookUrl.trim()}
+                                    </strong>
+                                  </div>
+                                )}
+                              </div>
+                              {(!activeF2FLearner?.birthdate || !lAge) && (
+                                <p className="mb-0 mt-2.5 rounded-lg border border-[rgba(251,191,36,0.35)] bg-[rgba(251,191,36,0.1)] px-2.5 py-1.5 text-[0.76rem] text-[var(--amber)]">
+                                  Please add a birthdate in{' '}
+                                  <strong>My Account</strong> once so age
+                                  auto-computes on every enrollment.
+                                </p>
+                              )}
+                            </>
+                          );
+                        })()}
+
+                        <div className="mt-3 space-y-3 border-t border-[var(--border)] pt-3">
+                          <div>
+                            <label
+                              htmlFor="f2fCurrentLevel"
+                              className="mb-1 block text-[0.78rem] font-semibold text-[var(--text-muted)]"
+                            >
+                              Current Chess Level{' '}
+                              <span className="text-[0.7rem] font-normal">
+                                (update if changed)
+                              </span>
+                            </label>
+                            <select
+                              id="f2fCurrentLevel"
+                              className="mca-input py-2 text-[0.86rem]"
+                              value={f2fChessLevel}
+                              onChange={(e) => setF2fChessLevel(e.target.value)}
+                              required
+                            >
+                              <option value="Zero Knowledge">Zero Knowledge</option>
+                              <option value="Beginner">Beginner</option>
+                              <option value="Intermediate">Intermediate</option>
+                              <option value="Advanced">Advanced</option>
+                            </select>
+                          </div>
+                          {!currentStudent.facebookUrl?.trim() && (
+                            <div>
+                              <label
+                                htmlFor="f2fFacebookUrl"
+                                className="mb-1 block text-[0.78rem] font-semibold text-[var(--text-muted)]"
+                              >
+                                Facebook Account / Profile Link{' '}
+                                <span className="text-[0.68rem] font-normal text-[var(--gold-light)]">
+                                  (Required for GC)
+                                </span>
+                              </label>
+                              <input
+                                id="f2fFacebookUrl"
+                                type="text"
+                                className="mca-input py-2 text-[0.86rem]"
+                                required
+                                placeholder="facebook.com/yourprofile or Messenger name"
+                                value={f2fFacebookUrl}
+                                onChange={(e) => setF2fFacebookUrl(e.target.value)}
+                              />
+                              <p className="mb-0 mt-1 text-[0.68rem] text-[var(--text-muted)]">
+                                Needed to add you to the class group chat for
+                                further announcements.
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    )}
                   </div>
                 ) : (
                   <div className="mb-4 rounded-xl border border-dashed border-[var(--border-gold)] bg-[var(--bg-alt)] p-4 text-center">
@@ -2477,9 +2620,16 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                   <>
                     <button
                       type="submit"
-                      className="mca-btn-primary w-full cursor-pointer rounded-[10px] px-4 py-3 text-[0.9rem] font-bold transition hover:-translate-y-px hover:brightness-105"
+                      disabled={!activeF2FLearner}
+                      className={`mca-btn-primary w-full rounded-[10px] px-4 py-3 text-[0.9rem] font-bold transition ${
+                        !activeF2FLearner
+                          ? 'cursor-not-allowed opacity-60'
+                          : 'cursor-pointer hover:-translate-y-px hover:brightness-105'
+                      }`}
                     >
-                      Pay &amp; Submit Enrollment
+                      {!activeF2FLearner
+                        ? 'Add a Child in My Account First'
+                        : 'Pay & Submit Enrollment'}
                     </button>
                     <p className="mb-0 mt-2 text-center text-[0.76rem] text-[var(--text-muted)]">
                       Saved automatically to your{' '}

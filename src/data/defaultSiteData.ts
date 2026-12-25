@@ -1,5 +1,6 @@
 import type {
   AdminAuth,
+  CoachAchievementGroup,
   CoachRatings,
   EnrolleeAccount,
   EnrollmentAvailability,
@@ -242,11 +243,11 @@ export const GALLERY_ITEMS: GalleryItem[] = DRIVE_GALLERY_ITEMS;
 export const DEFAULT_MERCH: MerchItem[] = [
   {
     id: 'm1',
-    name: 'MCA Official Classic T-Shirt',
-    category: 'T-Shirt',
+    name: 'MCA Official Sublimated Shirt',
+    category: 'Sublimated Shirt',
     price: '₱450',
     sizes: 'XS, S, M, L, XL, XXL',
-    desc: 'Comfortable cotton academy shirt featuring the Merilles Chess Academy crest. Ideal for training sessions and casual wear.',
+    desc: 'Full-sublimation zippered Merilles Chess Academy shirt featuring the official MCA design. Breathable, vibrant, and ideal for tournaments, training sessions, and everyday wear.',
     status: 'Available',
     imageDataUrl: './assets/defaults/merch_classic_tee.jpg',
     featured: true,
@@ -263,6 +264,173 @@ export const DEFAULT_COACH_RATINGS: CoachRatings = {
   lichessBlitz: '2684',
   lichessBullet: '2780',
 };
+
+export const COACH_ACHIEVEMENT_GROUPS: CoachAchievementGroup[] = [
+  {
+    id: 'leadership',
+    label: 'Leadership, Appointments & Recognitions',
+    shortLabel: 'Leadership & Roles',
+    items: [
+      {
+        scope: 'City',
+        year: '2021–2026',
+        title: 'Club President, United Chess Players of Calapan, Inc.',
+      },
+      {
+        scope: 'National',
+        year: '2021–2026',
+        title:
+          'Home Grown Player, Professional Chess Association of the Philippines (PCAP)',
+      },
+      {
+        scope: 'Official',
+        year: '2022–2025',
+        title: 'City Meet Tournament Manager',
+      },
+      {
+        scope: 'Official',
+        year: '2023–2025',
+        title: 'MIMAROPA Regional Athletic Meet Chess Official',
+      },
+      {
+        scope: 'City',
+        year: '2022–2025',
+        title: 'Trainer – Tama Workshop Sports Clinic',
+      },
+      {
+        scope: 'City',
+        year: '2021',
+        title: 'Trainer – Virtual Workshop and Sports Clinic',
+      },
+      {
+        scope: 'City',
+        year: '2026',
+        title: 'Trainer – MBS Sports Clinic Chess',
+      },
+      {
+        scope: 'Provincial',
+        year: '2023 & 2026',
+        title: 'Gintong Kabataan Awards – Sports Excellence Awardee',
+      },
+    ],
+  },
+  {
+    id: 'tournaments',
+    label: 'Tournament Achievements',
+    shortLabel: 'Tournaments',
+    items: [
+      {
+        scope: 'Provincial',
+        year: '2026',
+        title: 'Gold Medalist – 6th Morada Cup Open Rapid Chess Tournament',
+      },
+      {
+        scope: 'Provincial',
+        year: '2025',
+        title: 'Gold Medalist – 4th Bahaghari Chess Cup',
+      },
+      {
+        scope: 'Provincial',
+        year: '2025',
+        title:
+          'Silver Medalist – 4th Morada Cup FIDE Rated Open Rapid Chess Tournament',
+      },
+      {
+        scope: 'Provincial',
+        year: '2024',
+        title: 'Silver Medalist – 2nd Bahaghari Chess Cup',
+      },
+      {
+        scope: 'National',
+        year: '2023',
+        title: 'Silver Medalist – Philippine National Games (Blitz)',
+      },
+      {
+        scope: 'Provincial',
+        year: '2022',
+        title: 'Gold Medalist – Morada Cup Bansud Open Rapid Chess Tournament',
+      },
+      {
+        scope: 'National',
+        year: '2021',
+        title: 'Bronze Medalist – PSC-NCFP Selection Semi Finals (Grand Finalist)',
+      },
+      {
+        scope: 'National',
+        year: '2021',
+        title:
+          'Bronze Medalist – PSC-NCFP Southern Luzon Leg (National Qualifier)',
+      },
+      {
+        scope: 'National',
+        title:
+          'Silver Medalist (Blitz) & 5th Place (Rapid) – SEA Games Mindanao Qualifying Round',
+      },
+      {
+        scope: 'National',
+        title:
+          'Bronze Medalist (Board 3) – Inter-Cities/Provinces Chess Tournament',
+      },
+      {
+        scope: 'Regional',
+        title:
+          'Board 1 Champion & Second Place Team – Calapan City Inter-Town Rapid',
+      },
+    ],
+  },
+  {
+    id: 'youth',
+    label: 'Youth & Collegiate Achievements',
+    shortLabel: 'Youth & Collegiate',
+    items: [
+      {
+        scope: 'Regional',
+        year: '2013–2017',
+        title: '4-Time Champion – Regional PRISAA (Collegiate)',
+      },
+      {
+        scope: 'National',
+        year: '2015, 2017',
+        title:
+          '4-Time National PRISAA Qualifier (Champion & Silver Medalist)',
+      },
+      {
+        scope: 'Regional',
+        year: '2007–2013',
+        title: '7-Time Champion – MIMAROPARAA',
+      },
+      {
+        scope: 'National',
+        year: '2007–2013',
+        title: '7-Time Qualifier – Palarong Pambansa (Bronze Medalist)',
+      },
+      {
+        scope: 'International',
+        title: '10th Place – 11th ASEAN Age Group Chess Championship',
+      },
+      {
+        scope: 'Regional',
+        year: '2012',
+        title:
+          'Back-to-Back Champion – Regional Batang Pinoy (Standard, Rapid, Blitz)',
+      },
+      {
+        scope: 'National',
+        year: '2012',
+        title: 'Silver Medalist (Rapid) – National Batang Pinoy',
+      },
+      {
+        scope: 'National',
+        title:
+          'Silver Medalist – 19th Shell National Youth Active Chess Championship (Grand Finalist)',
+      },
+      {
+        scope: 'National',
+        title: 'Podium Finisher – 2nd & 4th Lifecore Enterprise Open Tournaments',
+      },
+    ],
+  },
+];
 
 export const DEFAULT_F2F_PRESETS: Record<F2FSessionMode, F2FRatePreset> = {
   5: {
@@ -324,6 +492,10 @@ export const DEFAULT_DATA: SiteData = {
       'Philippine Team Selection Qualifier',
       'Licensed National Arbiter & Licensed National Trainer',
     ],
+    achievementGroups: COACH_ACHIEVEMENT_GROUPS.map((g) => ({
+      ...g,
+      items: g.items.map((item) => ({ ...item })),
+    })),
     ratings: { ...DEFAULT_COACH_RATINGS },
   },
   eliteSectionTitle: 'Elite Class & Specialized Training',
@@ -837,6 +1009,11 @@ export function loadInitialSiteData(): SiteData {
               : {
                   bioPara3: parsed.hero.bioPara3 ?? '',
                 }),
+            achievementGroups:
+              Array.isArray(parsed.hero.achievementGroups) &&
+              parsed.hero.achievementGroups.length > 0
+                ? cloneData(parsed.hero.achievementGroups)
+                : cloneData(COACH_ACHIEVEMENT_GROUPS),
             ratings: {
               ...DEFAULT_COACH_RATINGS,
               ...(parsed.hero.ratings || {}),
@@ -1172,8 +1349,42 @@ export function loadInitialSiteData(): SiteData {
                     const defaultMatch = DEFAULT_MERCH.find(
                       (d) => d.id === m.id
                     );
+                    const hasLegacyCottonCopy =
+                      m.id === 'm1' &&
+                      m.name === 'MCA Official Classic T-Shirt' &&
+                      (m.desc || '').toLowerCase().includes('cotton');
+                    const hasLegacySublimatedCopy =
+                      m.id === 'm1' &&
+                      m.name === 'MCA Official Sublimated Shirt' &&
+                      m.desc ===
+                        'Full-sublimation Merilles Chess Academy shirt featuring the official MCA design. Breathable, vibrant, and ideal for tournaments, training sessions, and everyday wear.';
+                    const isPlaceholderName =
+                      !m.name?.trim() || m.name === 'New MCA Merchandise';
+                    const isPlaceholderDesc =
+                      !m.desc?.trim() ||
+                      m.desc === 'Describe your shirt or academy merchandise here.';
+                    const isPlaceholderCat =
+                      (isPlaceholderName || isPlaceholderDesc) &&
+                      (!m.category?.trim() || m.category === 'T-Shirt');
+                    const primaryDefault = DEFAULT_MERCH[0];
                     return {
                       ...m,
+                      name: hasLegacyCottonCopy
+                        ? defaultMatch?.name || m.name
+                        : isPlaceholderName
+                          ? primaryDefault.name
+                          : m.name,
+                      category: hasLegacyCottonCopy
+                        ? defaultMatch?.category || m.category
+                        : isPlaceholderCat
+                          ? primaryDefault.category
+                          : m.category,
+                      desc:
+                        hasLegacyCottonCopy || hasLegacySublimatedCopy
+                          ? defaultMatch?.desc || m.desc
+                          : isPlaceholderDesc
+                            ? primaryDefault.desc
+                            : m.desc,
                       imageDataUrl:
                         m.imageDataUrl || defaultMatch?.imageDataUrl || '',
                     };
@@ -1305,6 +1516,16 @@ export function getAccountLearners(
   account: EnrolleeAccount | null | undefined
 ): LinkedStudentProfile[] {
   if (!account) return [];
+  const extra = Array.isArray(account.students)
+    ? account.students.map((kid) => ({
+        ...kid,
+        isReturningTutee: Boolean(kid.isReturningTutee),
+      }))
+    : [];
+  // Parent accounts act strictly as account creators; only linked children are enrollable/discountable.
+  if (account.accountType === 'parent') {
+    return extra;
+  }
   const primary: LinkedStudentProfile = {
     id: account.id,
     fullName: account.fullName,
@@ -1313,12 +1534,6 @@ export function getAccountLearners(
     isReturningTutee: Boolean(account.isReturningTutee),
     createdAt: account.createdAt,
   };
-  const extra = Array.isArray(account.students)
-    ? account.students.map((kid) => ({
-        ...kid,
-        isReturningTutee: Boolean(kid.isReturningTutee),
-      }))
-    : [];
   return [primary, ...extra];
 }
 

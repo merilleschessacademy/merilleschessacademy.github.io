@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Award,
   MessageSquare,
@@ -11,6 +11,7 @@ import {
   Users,
 } from 'lucide-react';
 import type {
+  AccountType,
   BookedMap,
   ClassProgram,
   EnrolleeAccount,
@@ -32,6 +33,7 @@ import {
   sanitizeDigitsOnly,
   sanitizePhoneInput,
 } from '../data/defaultSiteData';
+import { WhatsappField } from './WhatsappField';
 
 interface StudentPortalPageProps {
   currentStudent: EnrolleeAccount | null;
@@ -41,6 +43,7 @@ interface StudentPortalPageProps {
   inquiries?: StudentInquiry[];
   onLogin: (email: string, pass: string) => { ok: boolean; error?: string };
   onRegister: (payload: {
+    accountType: AccountType;
     fullName: string;
     email: string;
     pass: string;
@@ -92,6 +95,7 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
 }) => {
   const todayManilaStr = useMemo(() => getTodayManilaStr(), []);
   const [mode, setMode] = useState<'signin' | 'register'>('signin');
+  const [regAccountType, setRegAccountType] = useState<AccountType>('student');
   const [email, setEmail] = useState('');
   const [pass, setPass] = useState('');
   const [confirmPass, setConfirmPass] = useState('');
@@ -142,10 +146,18 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
     [childBirthdate, todayManilaStr]
   );
 
+  const isParentAccount = currentStudent?.accountType === 'parent';
+
   const accountLearners = useMemo(
     () => getAccountLearners(currentStudent),
     [currentStudent]
   );
+
+  useEffect(() => {
+    if (isParentAccount && accountLearners.length === 0) {
+      setShowAddChild(true);
+    }
+  }, [isParentAccount, accountLearners.length]);
 
   const startEditingProfile = () => {
     if (!currentStudent) return;
@@ -163,12 +175,14 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
   const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentStudent || !onUpdateProfile) return;
-    const cleanBirthdate = editBirthdate.trim();
-    const age = computeAgeFromBirthdate(cleanBirthdate, todayManilaStr);
-    if (!cleanBirthdate || !age) {
-      setProfileError(true);
-      setProfileFeedback('Please enter a valid birthdate.');
-      return;
+    const cleanBirthdate = isParentAccount ? '' : editBirthdate.trim();
+    if (!isParentAccount) {
+      const age = computeAgeFromBirthdate(cleanBirthdate, todayManilaStr);
+      if (!cleanBirthdate || !age) {
+        setProfileError(true);
+        setProfileFeedback('Please enter a valid birthdate.');
+        return;
+      }
     }
     const cleanMobile = sanitizeDigitsOnly(editMobile);
     const cleanWa = sanitizePhoneInput(editWhatsapp);
@@ -185,7 +199,7 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
       whatsapp: cleanWa,
       facebookUrl: editFacebookUrl.trim(),
       birthdate: cleanBirthdate,
-      level: editLevel,
+      level: isParentAccount ? '' : editLevel,
     });
     if (res.ok) {
       setProfileError(false);
@@ -263,12 +277,15 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
 
   const handleRegister = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanBirthdate = birthdate.trim();
-    const age = computeAgeFromBirthdate(cleanBirthdate, todayManilaStr);
-    if (!cleanBirthdate || !age) {
-      setIsError(true);
-      setFeedback('Please enter a valid birthdate.');
-      return;
+    const isParentReg = regAccountType === 'parent';
+    const cleanBirthdate = isParentReg ? '' : birthdate.trim();
+    if (!isParentReg) {
+      const age = computeAgeFromBirthdate(cleanBirthdate, todayManilaStr);
+      if (!cleanBirthdate || !age) {
+        setIsError(true);
+        setFeedback('Please enter a valid birthdate.');
+        return;
+      }
     }
     const cleanMobile = sanitizeDigitsOnly(mobile);
     const cleanWa = sanitizePhoneInput(whatsapp);
@@ -285,6 +302,7 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
       return;
     }
     const res = onRegister({
+      accountType: regAccountType,
       fullName: fullName.trim(),
       email: email.trim(),
       pass,
@@ -292,7 +310,7 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
       whatsapp: cleanWa,
       facebookUrl: facebookUrl.trim(),
       birthdate: cleanBirthdate,
-      level,
+      level: isParentReg ? '' : level,
     });
     if (res.ok) {
       setFeedback('');
@@ -590,81 +608,144 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
               </form>
             ) : (
               <form onSubmit={handleRegister}>
+                <div className="mb-4">
+                  <span className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]">
+                    Account Type
+                  </span>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRegAccountType('student');
+                        setFeedback('');
+                      }}
+                      className={`cursor-pointer rounded-xl border p-3 text-left transition ${
+                        regAccountType === 'student'
+                          ? 'border-[var(--gold)] bg-[rgba(212,175,55,0.14)] text-[var(--text)]'
+                          : 'border-[var(--border)] bg-[var(--bg-alt)] text-[var(--text-muted)] hover:border-[var(--border-gold)]'
+                      }`}
+                    >
+                      <strong className="block text-[0.84rem] leading-tight">
+                        Student Account
+                      </strong>
+                      <span className="mt-1 block text-[0.7rem] leading-snug opacity-85">
+                        Single learner enrolling for self
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRegAccountType('parent');
+                        setFeedback('');
+                      }}
+                      className={`cursor-pointer rounded-xl border p-3 text-left transition ${
+                        regAccountType === 'parent'
+                          ? 'border-[var(--gold)] bg-[rgba(212,175,55,0.14)] text-[var(--text)]'
+                          : 'border-[var(--border)] bg-[var(--bg-alt)] text-[var(--text-muted)] hover:border-[var(--border-gold)]'
+                      }`}
+                    >
+                      <strong className="block text-[0.84rem] leading-tight">
+                        Parent Account
+                      </strong>
+                      <span className="mt-1 block text-[0.7rem] leading-snug opacity-85">
+                        Add 1 or more children under one email
+                      </span>
+                    </button>
+                  </div>
+                  {regAccountType === 'parent' && (
+                    <p className="mb-0 mt-2 rounded-lg border border-[rgba(96,165,250,0.3)] bg-[rgba(96,165,250,0.08)] px-3 py-2 text-[0.74rem] leading-snug text-[#bfdbfe]">
+                      Enter <strong>parent / guardian details</strong> below.
+                      After creating your account, you will add each child&apos;s
+                      details inside <strong>My Account</strong> — only children
+                      can be enrolled and receive student discounts.
+                    </p>
+                  )}
+                </div>
                 <div className="mb-3.5">
                   <label
                     htmlFor="studentRegName"
                     className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
                   >
-                    Student Full Name
+                    {regAccountType === 'parent'
+                      ? 'Parent / Guardian Full Name'
+                      : 'Student Full Name'}
                   </label>
                   <input
                     id="studentRegName"
                     type="text"
                     className="mca-input"
                     required
-                    placeholder="Full Name"
+                    placeholder={
+                      regAccountType === 'parent'
+                        ? 'Parent / Guardian Full Name'
+                        : 'Full Name'
+                    }
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                   />
                 </div>
-                <div className="grid grid-cols-[1.45fr_0.55fr] gap-3 sm:grid-cols-[1.5fr_0.65fr]">
-                  <div className="mb-3.5">
-                    <label
-                      htmlFor="studentRegBirthdate"
-                      className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
-                    >
-                      Birthdate
-                    </label>
-                    <input
-                      id="studentRegBirthdate"
-                      type="date"
-                      max={todayManilaStr}
-                      className="mca-input"
-                      required
-                      value={birthdate}
-                      onChange={(e) => setBirthdate(e.target.value)}
-                    />
-                  </div>
-                  <div className="mb-3.5">
-                    <label
-                      htmlFor="studentRegAge"
-                      className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
-                    >
-                      Age
-                    </label>
-                    <input
-                      id="studentRegAge"
-                      type="text"
-                      readOnly
-                      className="mca-input cursor-default text-center font-bold opacity-85"
-                      placeholder="Auto"
-                      value={computedRegAge}
-                    />
-                  </div>
-                </div>
-                <div className="mb-3.5">
-                  <label
-                    htmlFor="studentRegLevel"
-                    className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
-                  >
-                    Chess Level{' '}
-                    <span className="text-[0.72rem] font-normal">
-                      (can be updated anytime when enrolling)
-                    </span>
-                  </label>
-                  <select
-                    id="studentRegLevel"
-                    className="mca-input"
-                    required
-                    value={level}
-                    onChange={(e) => setLevel(e.target.value)}
-                  >
-                    <option value="Zero Knowledge">Zero Knowledge</option>
-                    <option value="Beginner">Beginner</option>
-                    <option value="Intermediate">Intermediate</option>
-                    <option value="Advanced">Advanced</option>
-                  </select>
-                </div>
+                {regAccountType === 'student' && (
+                  <>
+                    <div className="grid grid-cols-[1.45fr_0.55fr] gap-3 sm:grid-cols-[1.5fr_0.65fr]">
+                      <div className="mb-3.5">
+                        <label
+                          htmlFor="studentRegBirthdate"
+                          className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
+                        >
+                          Birthdate
+                        </label>
+                        <input
+                          id="studentRegBirthdate"
+                          type="date"
+                          max={todayManilaStr}
+                          className="mca-input"
+                          required
+                          value={birthdate}
+                          onChange={(e) => setBirthdate(e.target.value)}
+                        />
+                      </div>
+                      <div className="mb-3.5">
+                        <label
+                          htmlFor="studentRegAge"
+                          className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
+                        >
+                          Age
+                        </label>
+                        <input
+                          id="studentRegAge"
+                          type="text"
+                          readOnly
+                          className="mca-input cursor-default text-center font-bold opacity-85"
+                          placeholder="Auto"
+                          value={computedRegAge}
+                        />
+                      </div>
+                    </div>
+                    <div className="mb-3.5">
+                      <label
+                        htmlFor="studentRegLevel"
+                        className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
+                      >
+                        Chess Level{' '}
+                        <span className="text-[0.72rem] font-normal">
+                          (can be updated anytime when enrolling)
+                        </span>
+                      </label>
+                      <select
+                        id="studentRegLevel"
+                        className="mca-input"
+                        required
+                        value={level}
+                        onChange={(e) => setLevel(e.target.value)}
+                      >
+                        <option value="Zero Knowledge">Zero Knowledge</option>
+                        <option value="Beginner">Beginner</option>
+                        <option value="Intermediate">Intermediate</option>
+                        <option value="Advanced">Advanced</option>
+                      </select>
+                    </div>
+                  </>
+                )}
                 <div className="mb-3.5">
                   <label
                     htmlFor="studentRegEmail"
@@ -683,19 +764,19 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                   />
                 </div>
                 <p className="mb-2 mt-1 text-[0.74rem] text-[var(--text-muted)]">
-                  Enter your <strong>Local Mobile (PH)</strong>,{' '}
-                  <strong>WhatsApp (International)</strong>, or both (numbers
-                  only).
+                  Provide your <strong>Local (Philippines)</strong> mobile
+                  number, your <strong>International (Foreign)</strong> WhatsApp
+                  number, or both.
                 </p>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="mb-3.5">
+                <div className="space-y-3.5 pb-3.5">
+                  <div>
                     <label
                       htmlFor="studentRegMobile"
-                      className="mb-1.5 block text-[0.84rem] font-semibold leading-snug text-[var(--text-muted)]"
+                      className="mb-1.5 flex items-baseline gap-2 text-[0.84rem] font-semibold text-[var(--text-muted)]"
                     >
                       Mobile Number
-                      <span className="block text-[0.72rem] font-bold text-[var(--gold-light)]">
-                        Local / PH
+                      <span className="text-[0.72rem] font-bold text-[var(--gold-light)]">
+                        Local · Philippines
                       </span>
                     </label>
                     <input
@@ -711,26 +792,21 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                       }
                     />
                   </div>
-                  <div className="mb-3.5">
+                  <div>
                     <label
                       htmlFor="studentRegWhatsapp"
-                      className="mb-1.5 block text-[0.84rem] font-semibold leading-snug text-[var(--text-muted)]"
+                      className="mb-1.5 flex items-baseline gap-2 text-[0.84rem] font-semibold text-[var(--text-muted)]"
                     >
                       WhatsApp Number
-                      <span className="block text-[0.72rem] font-bold text-[var(--gold-light)]">
-                        International
+                      <span className="text-[0.72rem] font-bold text-[var(--gold-light)]">
+                        International · Foreign
                       </span>
                     </label>
-                    <input
+                    <WhatsappField
                       id="studentRegWhatsapp"
-                      type="tel"
-                      inputMode="tel"
-                      className="mca-input"
-                      placeholder="+12345678900"
                       value={whatsapp}
-                      onChange={(e) =>
-                        setWhatsapp(sanitizePhoneInput(e.target.value))
-                      }
+                      onChange={setWhatsapp}
+                      placeholder="Select country code & enter number"
                     />
                   </div>
                 </div>
@@ -741,7 +817,7 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                   >
                     Facebook Account / Link{' '}
                     <span className="text-[0.72rem] font-normal">
-                      (required for Face-to-Face)
+                      (optional · required for Face-to-Face, recommended for Online GC)
                     </span>
                   </label>
                   <input
@@ -793,7 +869,9 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                   type="submit"
                   className="mca-btn-primary w-full cursor-pointer rounded-[10px] px-4 py-3 text-[0.9rem] font-bold transition hover:-translate-y-px hover:brightness-105"
                 >
-                  Create Enrollee Account
+                  {regAccountType === 'parent'
+                    ? 'Create Parent Account'
+                    : 'Create Student Account'}
                 </button>
               </form>
             )}
@@ -839,18 +917,25 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                     <p className="m-0 text-[0.84rem] text-[var(--text-muted)]">
                       {currentStudent.email}
                     </p>
-                    {currentStudent.isReturningTutee && (
-                      <span className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-[rgba(52,211,153,0.4)] bg-[rgba(52,211,153,0.12)] px-2.5 py-0.5 text-[0.72rem] font-bold text-[var(--green)]">
-                        <Award className="h-3.5 w-3.5" />
-                        Verified Returning Tutee · -₱500 F2F Perk
+                    {isParentAccount ? (
+                      <span className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-[rgba(96,165,250,0.4)] bg-[rgba(96,165,250,0.12)] px-2.5 py-0.5 text-[0.72rem] font-bold text-[#93c5fd]">
+                        <Users className="h-3.5 w-3.5" />
+                        Parent / Guardian Account
                       </span>
+                    ) : (
+                      currentStudent.isReturningTutee && (
+                        <span className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-[rgba(52,211,153,0.4)] bg-[rgba(52,211,153,0.12)] px-2.5 py-0.5 text-[0.72rem] font-bold text-[var(--green)]">
+                          <Award className="h-3.5 w-3.5" />
+                          Verified Returning Tutee · -₱500 F2F Perk
+                        </span>
+                      )
                     )}
                   </div>
                 </div>
 
                 {!editingProfile ? (
                   <>
-                    {!currentStudent.birthdate && (
+                    {!isParentAccount && !currentStudent.birthdate && (
                       <div className="mb-4 rounded-xl border border-[rgba(251,191,36,0.4)] bg-[rgba(251,191,36,0.1)] px-3.5 py-2.5 text-[0.82rem] text-[var(--text)]">
                         <strong className="text-[var(--amber)]">
                           Action needed:
@@ -861,35 +946,41 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                       </div>
                     )}
                     <ul className="mb-4 list-none border-t border-[var(--border)] p-0 text-[0.88rem]">
-                      <li className="flex justify-between gap-3 border-b border-[var(--border)] py-2.5">
-                        <span className="text-[var(--text-muted)]">
-                          Birthdate &amp; Age
-                        </span>
-                        <strong className="text-right">
-                          {currentStudent.birthdate
-                            ? `${formatBirthdateDisplay(currentStudent.birthdate) || currentStudent.birthdate}${
-                                computeAgeFromBirthdate(
-                                  currentStudent.birthdate,
-                                  todayManilaStr
-                                )
-                                  ? ` (${computeAgeFromBirthdate(
+                      {!isParentAccount && (
+                        <>
+                          <li className="flex justify-between gap-3 border-b border-[var(--border)] py-2.5">
+                            <span className="text-[var(--text-muted)]">
+                              Birthdate &amp; Age
+                            </span>
+                            <strong className="text-right">
+                              {currentStudent.birthdate
+                                ? `${formatBirthdateDisplay(currentStudent.birthdate) || currentStudent.birthdate}${
+                                    computeAgeFromBirthdate(
                                       currentStudent.birthdate,
                                       todayManilaStr
-                                    )} yrs old)`
-                                  : ''
-                              }`
-                            : 'Not set yet'}
-                        </strong>
-                      </li>
+                                    )
+                                      ? ` (${computeAgeFromBirthdate(
+                                          currentStudent.birthdate,
+                                          todayManilaStr
+                                        )} yrs old)`
+                                      : ''
+                                  }`
+                                : 'Not set yet'}
+                            </strong>
+                          </li>
+                          <li className="flex justify-between gap-3 border-b border-[var(--border)] py-2.5">
+                            <span className="text-[var(--text-muted)]">
+                              Chess Level
+                            </span>
+                            <strong>
+                              {currentStudent.level || 'Not set yet'}
+                            </strong>
+                          </li>
+                        </>
+                      )}
                       <li className="flex justify-between gap-3 border-b border-[var(--border)] py-2.5">
                         <span className="text-[var(--text-muted)]">
-                          Chess Level
-                        </span>
-                        <strong>{currentStudent.level || 'Not set yet'}</strong>
-                      </li>
-                      <li className="flex justify-between gap-3 border-b border-[var(--border)] py-2.5">
-                        <span className="text-[var(--text-muted)]">
-                          Mobile (Local / PH)
+                          Mobile (Local · PH)
                         </span>
                         <strong>{currentStudent.mobile || '—'}</strong>
                       </li>
@@ -957,7 +1048,9 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                         htmlFor="editStuName"
                         className="mb-1 block text-[0.8rem] font-semibold text-[var(--text-muted)]"
                       >
-                        Student Full Name
+                        {isParentAccount
+                          ? 'Parent / Guardian Full Name'
+                          : 'Student Full Name'}
                       </label>
                       <input
                         id="editStuName"
@@ -968,70 +1061,74 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                         onChange={(e) => setEditName(e.target.value)}
                       />
                     </div>
-                    <div className="grid grid-cols-[1.45fr_0.55fr] gap-2.5">
-                      <div className="mb-3">
-                        <label
-                          htmlFor="editStuBirthdate"
-                          className="mb-1 block text-[0.8rem] font-semibold text-[var(--text-muted)]"
-                        >
-                          Birthdate
-                        </label>
-                        <input
-                          id="editStuBirthdate"
-                          type="date"
-                          max={todayManilaStr}
-                          className="mca-input"
-                          required
-                          value={editBirthdate}
-                          onChange={(e) => setEditBirthdate(e.target.value)}
-                        />
-                      </div>
-                      <div className="mb-3">
-                        <label
-                          htmlFor="editStuAge"
-                          className="mb-1 block text-[0.8rem] font-semibold text-[var(--text-muted)]"
-                        >
-                          Age
-                        </label>
-                        <input
-                          id="editStuAge"
-                          type="text"
-                          readOnly
-                          className="mca-input cursor-default text-center font-bold opacity-85"
-                          placeholder="Auto"
-                          value={computedEditAge}
-                        />
-                      </div>
-                    </div>
-                    <div className="mb-3">
-                      <label
-                        htmlFor="editStuLevel"
-                        className="mb-1 block text-[0.8rem] font-semibold text-[var(--text-muted)]"
-                      >
-                        Chess Level
-                      </label>
-                      <select
-                        id="editStuLevel"
-                        className="mca-input"
-                        required
-                        value={editLevel}
-                        onChange={(e) => setEditLevel(e.target.value)}
-                      >
-                        <option value="Zero Knowledge">Zero Knowledge</option>
-                        <option value="Beginner">Beginner</option>
-                        <option value="Intermediate">Intermediate</option>
-                        <option value="Advanced">Advanced</option>
-                      </select>
-                    </div>
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                      <div className="mb-3">
+                    {!isParentAccount && (
+                      <>
+                        <div className="grid grid-cols-[1.45fr_0.55fr] gap-2.5">
+                          <div className="mb-3">
+                            <label
+                              htmlFor="editStuBirthdate"
+                              className="mb-1 block text-[0.8rem] font-semibold text-[var(--text-muted)]"
+                            >
+                              Birthdate
+                            </label>
+                            <input
+                              id="editStuBirthdate"
+                              type="date"
+                              max={todayManilaStr}
+                              className="mca-input"
+                              required
+                              value={editBirthdate}
+                              onChange={(e) => setEditBirthdate(e.target.value)}
+                            />
+                          </div>
+                          <div className="mb-3">
+                            <label
+                              htmlFor="editStuAge"
+                              className="mb-1 block text-[0.8rem] font-semibold text-[var(--text-muted)]"
+                            >
+                              Age
+                            </label>
+                            <input
+                              id="editStuAge"
+                              type="text"
+                              readOnly
+                              className="mca-input cursor-default text-center font-bold opacity-85"
+                              placeholder="Auto"
+                              value={computedEditAge}
+                            />
+                          </div>
+                        </div>
+                        <div className="mb-3">
+                          <label
+                            htmlFor="editStuLevel"
+                            className="mb-1 block text-[0.8rem] font-semibold text-[var(--text-muted)]"
+                          >
+                            Chess Level
+                          </label>
+                          <select
+                            id="editStuLevel"
+                            className="mca-input"
+                            required
+                            value={editLevel}
+                            onChange={(e) => setEditLevel(e.target.value)}
+                          >
+                            <option value="Zero Knowledge">Zero Knowledge</option>
+                            <option value="Beginner">Beginner</option>
+                            <option value="Intermediate">Intermediate</option>
+                            <option value="Advanced">Advanced</option>
+                          </select>
+                        </div>
+                      </>
+                    )}
+                    <div className="space-y-3 pb-3">
+                      <div>
                         <label
                           htmlFor="editStuMobile"
-                          className="mb-1 block text-[0.8rem] font-semibold leading-snug text-[var(--text-muted)]"
+                          className="mb-1 flex items-baseline gap-2 text-[0.8rem] font-semibold text-[var(--text-muted)]"
                         >
                           Mobile Number
-                          <span className="block text-[0.7rem] font-bold text-[var(--gold-light)]">
-                            Local / PH
+                          <span className="text-[0.7rem] font-bold text-[var(--gold-light)]">
+                            Local · Philippines
                           </span>
                         </label>
                         <input
@@ -1047,26 +1144,21 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                           }
                         />
                       </div>
-                      <div className="mb-3">
+                      <div>
                         <label
                           htmlFor="editStuWhatsapp"
-                          className="mb-1 block text-[0.8rem] font-semibold leading-snug text-[var(--text-muted)]"
+                          className="mb-1 flex items-baseline gap-2 text-[0.8rem] font-semibold text-[var(--text-muted)]"
                         >
                           WhatsApp Number
-                          <span className="block text-[0.7rem] font-bold text-[var(--gold-light)]">
-                            International
+                          <span className="text-[0.7rem] font-bold text-[var(--gold-light)]">
+                            International · Foreign
                           </span>
                         </label>
-                        <input
+                        <WhatsappField
                           id="editStuWhatsapp"
-                          type="tel"
-                          inputMode="tel"
-                          className="mca-input"
-                          placeholder="+12345678900"
                           value={editWhatsapp}
-                          onChange={(e) =>
-                            setEditWhatsapp(sanitizePhoneInput(e.target.value))
-                          }
+                          onChange={setEditWhatsapp}
+                          placeholder="Select country code & enter number"
                         />
                       </div>
                     </div>
@@ -1077,7 +1169,7 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                       >
                         Facebook Account / Link{' '}
                         <span className="text-[0.7rem] font-normal">
-                          (required for Face-to-Face)
+                          (optional · required for Face-to-Face, recommended for Online GC)
                         </span>
                       </label>
                       <input
@@ -1163,21 +1255,27 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
             </div>
 
             {/* Family / Multiple Children Under This Account */}
-            {onAddChild && (
+            {onAddChild &&
+              (isParentAccount ||
+                (currentStudent.students || []).length > 0) && (
               <div className="mca-card-shadow rounded-2xl border border-[var(--border-gold)] bg-[var(--surface)] p-6">
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <span className="mb-1 inline-flex items-center gap-1.5 text-[0.76rem] font-bold uppercase tracking-[0.1em] text-[var(--gold-light)]">
                       <UserPlus className="h-3.5 w-3.5" />
-                      Family / Sibling Profiles
+                      {isParentAccount
+                        ? 'Parent Account · Learners'
+                        : 'Family / Sibling Profiles'}
                     </span>
                     <h3 className="m-0 text-[1.2rem] font-extrabold tracking-[-0.02em]">
-                      Students Under This Account ({accountLearners.length})
+                      {isParentAccount
+                        ? `Children Under This Account (${accountLearners.length})`
+                        : `Students Under This Account (${accountLearners.length})`}
                     </h3>
                     <p className="mb-0 mt-1 text-[0.84rem] text-[var(--text-muted)]">
-                      Parents using one email can add multiple children here.
-                      Each child gets their own separate enrollment and
-                      transaction record.
+                      {isParentAccount
+                        ? 'Add each child’s details below. Only added children can be enrolled and marked separately for Returning Tutee discounts — the parent account itself is strictly the account creator.'
+                        : 'Each child gets their own separate enrollment, transaction record, and independent Returning Tutee status.'}
                     </p>
                   </div>
                   {!showAddChild && (
@@ -1209,9 +1307,21 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                   </p>
                 )}
 
+                {accountLearners.length === 0 && !showAddChild && (
+                  <div className="rounded-xl border border-dashed border-[var(--border-gold)] bg-[var(--bg-alt)] p-5 text-center">
+                    <p className="m-0 text-[0.9rem] font-semibold text-[var(--text)]">
+                      No children added yet.
+                    </p>
+                    <p className="mb-0 mt-1 text-[0.8rem] text-[var(--text-muted)]">
+                      Add your child&apos;s name, birthdate, and chess level
+                      before enrolling in a class.
+                    </p>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   {accountLearners.map((learner, idx) => {
-                    const isPrimary = idx === 0;
+                    const isPrimary = !isParentAccount && idx === 0;
                     const learnerAge = computeAgeFromBirthdate(
                       learner.birthdate,
                       todayManilaStr

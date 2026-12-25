@@ -28,9 +28,11 @@ import {
   UserCheck,
 } from 'lucide-react';
 import type {
+  AchievementScope,
   AdminAuth,
   BookedMap,
   ClassProgram,
+  CoachAchievementGroup,
   CoachRatings,
   EnrolleeAccount,
   EnrollmentAvailability,
@@ -57,6 +59,7 @@ import type {
   VoucherScope,
 } from '../types';
 import {
+  COACH_ACHIEVEMENT_GROUPS,
   DEFAULT_ABOUT_COACH_PHOTO_PATH,
   DEFAULT_COACH_RATINGS,
   DEFAULT_DATA,
@@ -274,6 +277,19 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [credentialsText, setCredentialsText] = useState(() =>
     siteData.hero.credentials.join('\n')
   );
+  const [achievementGroupsDraft, setAchievementGroupsDraft] = useState<
+    CoachAchievementGroup[]
+  >(() =>
+    siteData.hero.achievementGroups &&
+    siteData.hero.achievementGroups.length > 0
+      ? cloneData(siteData.hero.achievementGroups)
+      : cloneData(COACH_ACHIEVEMENT_GROUPS)
+  );
+  const [activeAchGroupId, setActiveAchGroupId] =
+    useState<CoachAchievementGroup['id']>('leadership');
+  const [newAchScope, setNewAchScope] = useState<AchievementScope>('National');
+  const [newAchYear, setNewAchYear] = useState('');
+  const [newAchTitle, setNewAchTitle] = useState('');
   const [testimonialsDraft, setTestimonialsDraft] = useState<Testimonial[]>(
     () => cloneData(siteData.testimonials)
   );
@@ -315,6 +331,12 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     setPaymentDraft(cloneData(siteData.paymentSettings));
     setHeroDraft(cloneData(siteData.hero));
     setCredentialsText(siteData.hero.credentials.join('\n'));
+    setAchievementGroupsDraft(
+      siteData.hero.achievementGroups &&
+        siteData.hero.achievementGroups.length > 0
+        ? cloneData(siteData.hero.achievementGroups)
+        : cloneData(COACH_ACHIEVEMENT_GROUPS)
+    );
     setTestimonialsDraft(cloneData(siteData.testimonials));
     setGalleryDraft(cloneData(siteData.gallery));
     setMerchDraft(cloneData(siteData.merch));
@@ -1122,6 +1144,70 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     }));
   };
 
+  const handleAddAchievement = () => {
+    const cleanTitle = newAchTitle.trim();
+    if (!cleanTitle) return;
+    setAchievementGroupsDraft((prev) =>
+      prev.map((g) =>
+        g.id === activeAchGroupId
+          ? {
+              ...g,
+              items: [
+                {
+                  scope: newAchScope,
+                  title: cleanTitle,
+                  ...(newAchYear.trim() ? { year: newAchYear.trim() } : {}),
+                },
+                ...g.items,
+              ],
+            }
+          : g
+      )
+    );
+    setNewAchTitle('');
+    setNewAchYear('');
+  };
+
+  const handleUpdateAchievement = (
+    groupId: CoachAchievementGroup['id'],
+    idx: number,
+    patch: Partial<{ scope: AchievementScope; year: string; title: string }>
+  ) => {
+    setAchievementGroupsDraft((prev) =>
+      prev.map((g) =>
+        g.id === groupId
+          ? {
+              ...g,
+              items: g.items.map((item, i) =>
+                i === idx
+                  ? {
+                      ...item,
+                      ...patch,
+                      ...(patch.year !== undefined
+                        ? { year: patch.year || undefined }
+                        : {}),
+                    }
+                  : item
+              ),
+            }
+          : g
+      )
+    );
+  };
+
+  const handleDeleteAchievement = (
+    groupId: CoachAchievementGroup['id'],
+    idx: number
+  ) => {
+    setAchievementGroupsDraft((prev) =>
+      prev.map((g) =>
+        g.id === groupId
+          ? { ...g, items: g.items.filter((_, i) => i !== idx) }
+          : g
+      )
+    );
+  };
+
   const handleSaveHero = () => {
     onUpdateSiteData({
       ...siteData,
@@ -1135,9 +1221,22 @@ export const AdminPage: React.FC<AdminPageProps> = ({
           .split('\n')
           .map((s) => s.trim())
           .filter(Boolean),
+        achievementGroups: cloneData(achievementGroupsDraft).map((g) => ({
+          ...g,
+          items: g.items
+            .map((item) => ({
+              scope: item.scope,
+              title: item.title.trim(),
+              ...(item.year?.trim() ? { year: item.year.trim() } : {}),
+            }))
+            .filter((item) => Boolean(item.title)),
+        })),
       },
     });
-    setTabFeedback('hero', 'Hero, Coach Biography & Official Ratings saved!');
+    setTabFeedback(
+      'hero',
+      'Hero, Coach Biography, Achievements & Official Ratings saved!'
+    );
   };
 
   const handleAddTestimonial = () => {
@@ -1282,11 +1381,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     setMerchDraft((prev) => [
       {
         id: `m-${Date.now()}`,
-        name: 'New MCA Merchandise',
-        category: 'T-Shirt',
-        price: '₱450',
+        name: 'MCA Official Sublimated Shirt',
+        category: 'Sublimated Shirt',
+        price: '₱550',
         sizes: 'XS, S, M, L, XL, XXL',
-        desc: 'Describe your shirt or academy merchandise here.',
+        desc: 'Full-sublimation zippered Merilles Chess Academy shirt featuring the official MCA design. Breathable, vibrant, and ideal for tournaments, training sessions, and everyday wear.',
         status: 'Available',
         imageDataUrl: '',
         featured: false,
@@ -2113,7 +2212,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <select
                       id="adminTxStatusFilter"
                       aria-label="Filter by status"
-                      className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[0.78rem] font-semibold text-[var(--text)]"
+                      className="mca-select-compact rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-[0.74rem] font-bold text-[var(--text)]"
                       value={txStatusFilter}
                       onChange={(e) => {
                         setTxStatusFilter(
@@ -2288,7 +2387,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                         e.target.value as TransactionStatus
                                       )
                                     }
-                                    className="rounded-lg border border-[var(--border-gold)] bg-[var(--surface)] px-2.5 py-1.5 text-[0.78rem] font-bold text-[var(--text)]"
+                                    className="mca-select-compact rounded-lg border border-[var(--border-gold)] bg-[var(--surface)] px-2.5 py-1.5 text-[0.74rem] font-bold text-[var(--text)]"
                                   >
                                     {getTransactionStatusOptions(tx.type).map(
                                       (opt) => (
@@ -5471,6 +5570,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                             );
                           })
                           .map((acc) => {
+                            const isParentAcc = acc.accountType === 'parent';
                             const accAge = computeAgeFromBirthdate(
                               acc.birthdate,
                               getTodayManilaStr()
@@ -5491,20 +5591,28 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                   <strong className="text-[0.92rem]">
                                     {acc.fullName}
                                   </strong>
-                                  {acc.level && (
+                                  {isParentAcc ? (
+                                    <span className="rounded-full border border-[rgba(96,165,250,0.45)] bg-[rgba(96,165,250,0.14)] px-2 py-0.5 text-[0.68rem] font-bold text-[#93c5fd]">
+                                      Parent Account
+                                    </span>
+                                  ) : (
+                                    <span className="rounded-full border border-[var(--border)] bg-[var(--bg-alt)] px-2 py-0.5 text-[0.68rem] font-semibold text-[var(--text-muted)]">
+                                      Student Account
+                                    </span>
+                                  )}
+                                  {!isParentAcc && acc.level && (
                                     <span className="rounded-full border border-[var(--border-gold)] bg-[rgba(212,175,55,0.12)] px-2 py-0.5 text-[0.68rem] font-bold text-[var(--gold-light)]">
                                       {acc.level}
                                     </span>
                                   )}
                                   {children.length > 0 && (
                                     <span className="rounded-full border border-[rgba(96,165,250,0.4)] bg-[rgba(96,165,250,0.12)] px-2 py-0.5 text-[0.68rem] font-bold text-[#93c5fd]">
-                                      +{children.length} linked{' '}
-                                      {children.length === 1
-                                        ? 'child'
-                                        : 'children'}
+                                      {isParentAcc
+                                        ? `${children.length} ${children.length === 1 ? 'child' : 'children'}`
+                                        : `+${children.length} linked ${children.length === 1 ? 'child' : 'children'}`}
                                     </span>
                                   )}
-                                  {acc.isReturningTutee && (
+                                  {!isParentAcc && acc.isReturningTutee && (
                                     <span className="rounded-full bg-[rgba(52,211,153,0.16)] px-2 py-0.5 text-[0.68rem] font-extrabold text-[var(--green)]">
                                       Returning Tutee (-₱500 Auto)
                                     </span>
@@ -5519,12 +5627,18 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                   {' · '}Joined {acc.createdAt}
                                 </span>
                                 <span className="block text-[0.76rem] text-[var(--text-muted)]">
-                                  Birthdate:{' '}
-                                  <strong className="text-[var(--text)]">
-                                    {acc.birthdate
-                                      ? `${accBirthLabel || acc.birthdate}${accAge ? ` · Age ${accAge}` : ''}`
-                                      : 'Not provided yet'}
-                                  </strong>
+                                  {!isParentAcc ? (
+                                    <>
+                                      Birthdate:{' '}
+                                      <strong className="text-[var(--text)]">
+                                        {acc.birthdate
+                                          ? `${accBirthLabel || acc.birthdate}${accAge ? ` · Age ${accAge}` : ''}`
+                                          : 'Not provided yet'}
+                                      </strong>
+                                    </>
+                                  ) : (
+                                    <span>Account creator (discounts apply only to added children)</span>
+                                  )}
                                   {acc.facebookUrl && (
                                     <>
                                       {' · FB: '}
@@ -5534,10 +5648,17 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                     </>
                                   )}
                                 </span>
+                                {isParentAcc && children.length === 0 && (
+                                  <span className="mt-1.5 block text-[0.74rem] italic text-[var(--text-muted)]">
+                                    No children added yet under this parent account.
+                                  </span>
+                                )}
                                 {children.length > 0 && (
                                   <div className="mt-2.5 space-y-1.5 border-t border-[var(--border)] pt-2">
                                     <span className="block text-[0.68rem] font-bold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                                      Linked Children (Separate Returning Tutee Status)
+                                      {isParentAcc
+                                        ? 'Children (Per-Child Returning Tutee Status)'
+                                        : 'Linked Children (Separate Returning Tutee Status)'}
                                     </span>
                                     <div className="flex flex-col gap-1.5">
                                       {children.map((kid) => {
@@ -5595,20 +5716,22 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                 )}
                               </div>
                               <div className="flex flex-wrap items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => onToggleReturningTutee?.(acc.id)}
-                                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-[0.78rem] font-bold transition ${
-                                    acc.isReturningTutee
-                                      ? 'border border-[rgba(52,211,153,0.45)] bg-[rgba(52,211,153,0.14)] text-[var(--green)] hover:brightness-110'
-                                      : 'mca-btn-secondary'
-                                  }`}
-                                >
-                                  <UserCheck className="h-3.5 w-3.5" />
-                                  {acc.isReturningTutee
-                                    ? 'Verified Returning ✓'
-                                    : 'Mark as Returning Tutee'}
-                                </button>
+                                {!isParentAcc && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onToggleReturningTutee?.(acc.id)}
+                                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-[0.78rem] font-bold transition ${
+                                      acc.isReturningTutee
+                                        ? 'border border-[rgba(52,211,153,0.45)] bg-[rgba(52,211,153,0.14)] text-[var(--green)] hover:brightness-110'
+                                        : 'mca-btn-secondary'
+                                    }`}
+                                  >
+                                    <UserCheck className="h-3.5 w-3.5" />
+                                    {acc.isReturningTutee
+                                      ? 'Verified Returning ✓'
+                                      : 'Mark as Returning Tutee'}
+                                  </button>
+                                )}
                                 {confirmDeleteStudentId === acc.id ? (
                                   <div className="flex items-center gap-1.5">
                                     <button
@@ -5909,14 +6032,164 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     </div>
                     <div>
                       <label className="mb-1 block text-[0.8rem] font-semibold text-[var(--text-muted)]">
-                        Credentials (1 per line)
+                        Key Highlights / Credentials (1 per line)
                       </label>
                       <textarea
-                        rows={5}
+                        rows={4}
                         className="mca-input"
                         value={credentialsText}
                         onChange={(e) => setCredentialsText(e.target.value)}
                       />
+                    </div>
+
+                    {/* Achievements Record Editor (About Coach Page) */}
+                    <div className="rounded-xl border border-[var(--border-gold)] bg-[var(--bg-alt)] p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="m-0 text-[1rem] font-extrabold text-[var(--gold-light)]">
+                            Achievements Record (About Coach Page)
+                          </h3>
+                          <p className="mb-0 mt-0.5 text-[0.78rem] text-[var(--text-muted)]">
+                            Add, edit, or remove achievements per category.
+                            Click <strong>Save</strong> below to publish changes.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleSaveHero}
+                          className="mca-btn-primary cursor-pointer rounded-lg px-3 py-1.5 text-[0.76rem] font-bold"
+                        >
+                          Save Achievements
+                        </button>
+                      </div>
+
+                      <div className="mt-3 flex flex-wrap gap-1.5 border-b border-[var(--border)] pb-2.5">
+                        {achievementGroupsDraft.map((g) => (
+                          <button
+                            key={g.id}
+                            type="button"
+                            onClick={() => setActiveAchGroupId(g.id)}
+                            className={`cursor-pointer rounded-md border px-2.5 py-1 text-[0.76rem] font-bold transition ${
+                              g.id === activeAchGroupId
+                                ? 'border-[var(--border-gold)] bg-[rgba(212,175,55,0.16)] text-[var(--gold-light)]'
+                                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] hover:border-[var(--border-gold)]'
+                            }`}
+                          >
+                            {g.shortLabel} ({g.items.length})
+                          </button>
+                        ))}
+                      </div>
+
+                      {/* Quick Add Form */}
+                      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-[130px_115px_1fr_auto]">
+                        <select
+                          className="mca-input py-2 text-[0.8rem]"
+                          value={newAchScope}
+                          onChange={(e) =>
+                            setNewAchScope(e.target.value as AchievementScope)
+                          }
+                          aria-label="Achievement scope"
+                        >
+                          <option value="International">International</option>
+                          <option value="National">National</option>
+                          <option value="Regional">Regional</option>
+                          <option value="Provincial">Provincial</option>
+                          <option value="Official">Official</option>
+                          <option value="City">City</option>
+                        </select>
+                        <input
+                          type="text"
+                          className="mca-input py-2 text-[0.8rem]"
+                          placeholder="Year (opt.)"
+                          value={newAchYear}
+                          onChange={(e) => setNewAchYear(e.target.value)}
+                          aria-label="Achievement year"
+                        />
+                        <input
+                          type="text"
+                          className="mca-input py-2 text-[0.8rem]"
+                          placeholder="Achievement title..."
+                          value={newAchTitle}
+                          onChange={(e) => setNewAchTitle(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleAddAchievement();
+                            }
+                          }}
+                          aria-label="New achievement title"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleAddAchievement}
+                          className="mca-btn-primary cursor-pointer rounded-lg px-3.5 py-2 text-[0.8rem] font-bold"
+                        >
+                          + Add
+                        </button>
+                      </div>
+
+                      {/* Existing Items List */}
+                      <div className="mt-3 max-h-[340px] space-y-2 overflow-y-auto pr-1">
+                        {(
+                          achievementGroupsDraft.find(
+                            (g) => g.id === activeAchGroupId
+                          )?.items || []
+                        ).map((item, idx) => (
+                          <div
+                            key={`${activeAchGroupId}-${idx}`}
+                            className="grid grid-cols-1 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-2 sm:grid-cols-[120px_105px_1fr_auto]"
+                          >
+                            <select
+                              className="mca-input py-1.5 text-[0.76rem]"
+                              value={item.scope}
+                              onChange={(e) =>
+                                handleUpdateAchievement(activeAchGroupId, idx, {
+                                  scope: e.target.value as AchievementScope,
+                                })
+                              }
+                            >
+                              <option value="International">International</option>
+                              <option value="National">National</option>
+                              <option value="Regional">Regional</option>
+                              <option value="Provincial">Provincial</option>
+                              <option value="Official">Official</option>
+                              <option value="City">City</option>
+                            </select>
+                            <input
+                              type="text"
+                              className="mca-input py-1.5 text-[0.76rem]"
+                              placeholder="Year"
+                              value={item.year || ''}
+                              onChange={(e) =>
+                                handleUpdateAchievement(activeAchGroupId, idx, {
+                                  year: e.target.value,
+                                })
+                              }
+                            />
+                            <input
+                              type="text"
+                              className="mca-input py-1.5 text-[0.76rem]"
+                              value={item.title}
+                              onChange={(e) =>
+                                handleUpdateAchievement(activeAchGroupId, idx, {
+                                  title: e.target.value,
+                                })
+                              }
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleDeleteAchievement(activeAchGroupId, idx)
+                              }
+                              title="Remove achievement"
+                              aria-label="Remove achievement"
+                              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg border border-[rgba(248,113,113,0.3)] bg-[rgba(248,113,113,0.08)] text-[var(--red)] hover:brightness-110"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
                     </div>
 
                     {/* Official Ratings Editor */}

@@ -33,6 +33,27 @@ export interface CoachRatings {
   lichessBullet: string;
 }
 
+export type AchievementScope =
+  | 'International'
+  | 'National'
+  | 'Regional'
+  | 'Provincial'
+  | 'Official'
+  | 'City';
+
+export interface CoachAchievementItem {
+  scope: AchievementScope;
+  title: string;
+  year?: string;
+}
+
+export interface CoachAchievementGroup {
+  id: 'leadership' | 'tournaments' | 'youth';
+  label: string;
+  shortLabel: string;
+  items: CoachAchievementItem[];
+}
+
 export interface HeroData {
   badge1: string;
   badge2: string;
@@ -47,6 +68,7 @@ export interface HeroData {
   bioPara2: string;
   bioPara3?: string;
   credentials: string[];
+  achievementGroups?: CoachAchievementGroup[];
   ratings?: CoachRatings;
 }
 
@@ -246,6 +268,8 @@ export interface AdminAuth {
   pass: string;
 }
 
+export type AccountType = 'student' | 'parent';
+
 export interface LinkedStudentProfile {
   id: string;
   fullName: string;
@@ -257,6 +281,7 @@ export interface LinkedStudentProfile {
 
 export interface EnrolleeAccount {
   id: string;
+  accountType?: AccountType;
   fullName: string;
   email: string;
   pass: string;

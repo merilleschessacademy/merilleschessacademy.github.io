@@ -6,16 +6,11 @@ import {
 import type {
   ContactData,
   EnrolleeAccount,
-  PreparedActionLinks,
   RouteId,
   StudentInquiry,
 } from '../types';
-import {
-  buildActionLinks,
-  sanitizeDigitsOnly,
-  sanitizePhoneInput,
-} from '../data/defaultSiteData';
-import { ActionLinksFeedback } from './ActionLinksFeedback';
+import { sanitizeDigitsOnly } from '../data/defaultSiteData';
+import { WhatsappField } from './WhatsappField';
 
 interface ContactPageProps {
   contact: ContactData;
@@ -52,9 +47,6 @@ export const ContactPage: React.FC<ContactPageProps> = ({
   const [inquiryType, setInquiryType] = useState(INQUIRY_OPTIONS[0]);
   const [message, setMessage] = useState('');
   const [submittedNotice, setSubmittedNotice] = useState(false);
-  const [actionLinks, setActionLinks] = useState<PreparedActionLinks | null>(
-    null
-  );
 
   useEffect(() => {
     if (!currentStudent) return;
@@ -88,15 +80,6 @@ export const ContactPage: React.FC<ContactPageProps> = ({
       message: cleanMessage,
     });
 
-    const msg = `MCA Website Inquiry\nName: ${cleanName}\nEmail: ${cleanEmail}\nMobile Number: ${cleanMobile}\nWhatsApp Number: ${cleanWa || '—'}\nInquiry Type: ${inquiryType}\nMessage: ${cleanMessage}`;
-    setActionLinks(
-      buildActionLinks(
-        contact.phone,
-        contact.email,
-        `MCA Inquiry: ${inquiryType} - ${cleanName}`,
-        msg
-      )
-    );
     setMessage('');
     setSubmittedNotice(true);
   };
@@ -207,15 +190,15 @@ export const ContactPage: React.FC<ContactPageProps> = ({
                 onChange={(e) => setEmail(e.target.value)}
               />
             </div>
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-              <div className="mb-3.5">
+            <div className="space-y-3.5 pb-3.5">
+              <div>
                 <label
                   htmlFor="inqMobile"
-                  className="mb-1.5 block text-[0.84rem] font-semibold leading-snug text-[var(--text-muted)]"
+                  className="mb-1.5 flex items-baseline gap-2 text-[0.84rem] font-semibold text-[var(--text-muted)]"
                 >
                   Mobile Number
-                  <span className="block text-[0.72rem] font-bold text-[var(--gold-light)]">
-                    Local / PH
+                  <span className="text-[0.72rem] font-bold text-[var(--gold-light)]">
+                    Local · Philippines
                   </span>
                 </label>
                 <input
@@ -225,33 +208,28 @@ export const ContactPage: React.FC<ContactPageProps> = ({
                   pattern="[0-9]*"
                   className="mca-input"
                   required
-                  placeholder="e.g. 09171234567"
+                  placeholder="09171234567"
                   value={mobile}
                   onChange={(e) =>
                     setMobile(sanitizeDigitsOnly(e.target.value))
                   }
                 />
               </div>
-              <div className="mb-3.5">
+              <div>
                 <label
                   htmlFor="inqWhatsapp"
-                  className="mb-1.5 block text-[0.84rem] font-semibold leading-snug text-[var(--text-muted)]"
+                  className="mb-1.5 flex items-baseline gap-2 text-[0.84rem] font-semibold text-[var(--text-muted)]"
                 >
                   WhatsApp Number
-                  <span className="block text-[0.72rem] font-bold text-[var(--gold-light)]">
-                    International
+                  <span className="text-[0.72rem] font-bold text-[var(--gold-light)]">
+                    International · Foreign
                   </span>
                 </label>
-                <input
+                <WhatsappField
                   id="inqWhatsapp"
-                  type="tel"
-                  inputMode="tel"
-                  className="mca-input"
-                  placeholder="e.g. +12345678900"
                   value={whatsapp}
-                  onChange={(e) =>
-                    setWhatsapp(sanitizePhoneInput(e.target.value))
-                  }
+                  onChange={setWhatsapp}
+                  placeholder="Select country code & enter number"
                 />
               </div>
             </div>
@@ -340,8 +318,6 @@ export const ContactPage: React.FC<ContactPageProps> = ({
                 </div>
               </div>
             )}
-
-            <ActionLinksFeedback actionLinks={actionLinks} />
           </form>
         </div>
       </div>

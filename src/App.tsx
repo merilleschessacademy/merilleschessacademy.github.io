@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type {
+  AccountType,
   AdminAuth,
   BookedMap,
   EnrolleeAccount,
@@ -398,6 +399,7 @@ export default function App() {
 
   const handleStudentRegister = useCallback(
     (payload: {
+      accountType: AccountType;
       fullName: string;
       email: string;
       pass: string;
@@ -425,16 +427,19 @@ export default function App() {
             'Please provide a Local Mobile (PH) number, WhatsApp (International) number, or both.',
         };
       }
+      const isParent = payload.accountType === 'parent';
       const nextAccount: EnrolleeAccount = {
         id: `stu-${Date.now()}`,
+        accountType: payload.accountType,
         fullName: payload.fullName,
         email: payload.email,
         pass: payload.pass,
         mobile: cleanMobile,
         whatsapp: cleanWa,
         facebookUrl: (payload.facebookUrl || '').trim(),
-        birthdate: payload.birthdate,
-        level: payload.level,
+        birthdate: isParent ? '' : payload.birthdate,
+        level: isParent ? '' : payload.level,
+        isReturningTutee: false,
         students: [],
         createdAt: new Date().toLocaleDateString(undefined, {
           month: 'short',
@@ -470,7 +475,7 @@ export default function App() {
     ): { ok: boolean; error?: string } => {
       const cleanName = patch.fullName.trim();
       if (!cleanName) {
-        return { ok: false, error: 'Student name is required.' };
+        return { ok: false, error: 'Name is required.' };
       }
       const cleanMobile = patch.mobile.replace(/\D/g, '');
       const cleanWa = patch.whatsapp.trim();
@@ -482,22 +487,22 @@ export default function App() {
         };
       }
       setEnrollees((prev) => {
-        const nextList = prev.map((acc) =>
-          acc.id === studentId
-            ? {
-                ...acc,
-                fullName: cleanName,
-                mobile: cleanMobile,
-                whatsapp: cleanWa,
-                facebookUrl:
-                  patch.facebookUrl !== undefined
-                    ? patch.facebookUrl.trim()
-                    : acc.facebookUrl,
-                birthdate: patch.birthdate.trim(),
-                level: patch.level.trim() || 'Zero Knowledge',
-              }
-            : acc
-        );
+        const nextList = prev.map((acc) => {
+          if (acc.id !== studentId) return acc;
+          const isParent = acc.accountType === 'parent';
+          return {
+            ...acc,
+            fullName: cleanName,
+            mobile: cleanMobile,
+            whatsapp: cleanWa,
+            facebookUrl:
+              patch.facebookUrl !== undefined
+                ? patch.facebookUrl.trim()
+                : acc.facebookUrl,
+            birthdate: isParent ? '' : patch.birthdate.trim(),
+            level: isParent ? '' : patch.level.trim() || 'Zero Knowledge',
+          };
+        });
         try {
           localStorage.setItem(ENROLLEES_KEY, JSON.stringify(nextList));
         } catch {
@@ -626,7 +631,7 @@ export default function App() {
       setEnrollees((prev) => {
         const nextList = prev.map((acc) => {
           if (acc.id !== accountId) return acc;
-          if (learnerId === accountId) {
+          if (learnerId === accountId && acc.accountType !== 'parent') {
             return acc.level === cleanLevel ? acc : { ...acc, level: cleanLevel };
           }
           return {
@@ -850,7 +855,7 @@ export default function App() {
   const handleToggleReturningTutee = useCallback((studentId: string) => {
     setEnrollees((prev) => {
       const nextList = prev.map((acc) =>
-        acc.id === studentId
+        acc.id === studentId && acc.accountType !== 'parent'
           ? { ...acc, isReturningTutee: !acc.isReturningTutee }
           : acc
       );
@@ -1007,9 +1012,7 @@ export default function App() {
             contact={siteData.contact}
             paymentSettings={siteData.paymentSettings}
             currentStudent={currentStudent}
-            vouchers={vouchers}
             onAddTransaction={handleAddTransaction}
-            onRedeemVoucher={handleRedeemVoucher}
           />
         )}
         {currentRoute === 'contact' && (

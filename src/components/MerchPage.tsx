@@ -1,5 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Shirt, ShoppingBag, Tag, X } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  Download,
+  Shirt,
+  ShoppingBag,
+  X,
+} from 'lucide-react';
 import type {
   ContactData,
   EnrolleeAccount,
@@ -7,9 +14,11 @@ import type {
   PaymentSettingsData,
   PreparedActionLinks,
   StudentTransaction,
-  VoucherCode,
 } from '../types';
-import { buildActionLinks, validateVoucherCode } from '../data/defaultSiteData';
+import {
+  buildActionLinks,
+  DEFAULT_GCASH_QR_PATH,
+} from '../data/defaultSiteData';
 import { ActionLinksFeedback } from './ActionLinksFeedback';
 
 interface MerchPageProps {
@@ -17,11 +26,9 @@ interface MerchPageProps {
   contact: ContactData;
   paymentSettings: PaymentSettingsData;
   currentStudent?: EnrolleeAccount | null;
-  vouchers?: VoucherCode[];
   onAddTransaction?: (
     payload: Omit<StudentTransaction, 'id' | 'status' | 'createdAt'>
   ) => void;
-  onRedeemVoucher?: (voucherId: string) => void;
 }
 
 function getStatusClasses(status: MerchItem['status']): string {
@@ -55,9 +62,7 @@ export const MerchPage: React.FC<MerchPageProps> = ({
   contact,
   paymentSettings,
   currentStudent,
-  vouchers = [],
   onAddTransaction,
-  onRedeemVoucher,
 }) => {
   const [selectedItem, setSelectedItem] = useState<MerchItem | null>(null);
   const [size, setSize] = useState('');
@@ -65,16 +70,22 @@ export const MerchPage: React.FC<MerchPageProps> = ({
   const [buyerName, setBuyerName] = useState('');
   const [buyerContact, setBuyerContact] = useState('');
   const [fulfillment, setFulfillment] = useState('Pick-up at Calapan Venue');
-  const [paymentMode, setPaymentMode] = useState(
-    paymentSettings.gcashEnabled ? 'GCash (Local)' : 'Wise (International)'
-  );
+  const paymentMode = 'GCash (Local)';
+  const [paymentRef, setPaymentRef] = useState('');
+  const [copiedGcash, setCopiedGcash] = useState(false);
   const [notes, setNotes] = useState('');
-  const [promoInput, setPromoInput] = useState('');
-  const [appliedVoucher, setAppliedVoucher] = useState<VoucherCode | null>(null);
-  const [promoError, setPromoError] = useState('');
   const [actionLinks, setActionLinks] = useState<PreparedActionLinks | null>(
     null
   );
+
+  const handleCopyGcash = () => {
+    if (!paymentSettings.gcashNumber) return;
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(paymentSettings.gcashNumber).catch(() => {});
+    }
+    setCopiedGcash(true);
+    window.setTimeout(() => setCopiedGcash(false), 1800);
+  };
 
   useEffect(() => {
     if (!selectedItem) return;
@@ -106,68 +117,32 @@ export const MerchPage: React.FC<MerchPageProps> = ({
           ''
       );
     }
+    setPaymentRef('');
+    setCopiedGcash(false);
     setNotes('');
-    setPromoInput('');
-    setAppliedVoucher(null);
-    setPromoError('');
     setActionLinks(null);
   };
 
   const activeUnitPrice = selectedItem ? parsePhpAmount(selectedItem.price) : null;
-  const activeBaseTotal =
-    selectedItem && activeUnitPrice !== null ? activeUnitPrice * qty : null;
-  const merchVoucherCheck = appliedVoucher
-    ? validateVoucherCode(
-        appliedVoucher.code,
-        vouchers,
-        'merch',
-        activeBaseTotal
-      )
-    : null;
-  const merchDiscountPhp = merchVoucherCheck?.valid
-    ? merchVoucherCheck.discountPhp
-    : 0;
   const activeFinalTotal =
-    activeBaseTotal !== null
-      ? Math.max(0, activeBaseTotal - merchDiscountPhp)
-      : null;
+    selectedItem && activeUnitPrice !== null ? activeUnitPrice * qty : null;
   const activeTotalDisplay =
     activeFinalTotal !== null ? `₱${activeFinalTotal.toLocaleString()}` : null;
-
-  const handleApplyMerchVoucher = () => {
-    const check = validateVoucherCode(
-      promoInput,
-      vouchers,
-      'merch',
-      activeBaseTotal
-    );
-    if (!check.valid || !check.voucher) {
-      setPromoError(check.error || 'Invalid voucher code.');
-      setAppliedVoucher(null);
-      return;
-    }
-    setPromoError('');
-    setAppliedVoucher(check.voucher);
-  };
 
   const handleSubmitOrder = (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedItem) return;
-    const hasVoucher = Boolean(merchVoucherCheck?.valid && appliedVoucher);
     const totalStr =
       activeFinalTotal !== null
         ? `₱${activeFinalTotal.toLocaleString()}`
         : `${qty} × ${selectedItem.price}`;
     const cleanName = buyerName.trim();
     const cleanContact = buyerContact.trim();
+    const cleanRef = paymentRef.trim();
     const cleanNotes = notes.trim();
-    const promoNote = hasVoucher
-      ? ` · Promo: ${appliedVoucher!.code} (-₱${merchDiscountPhp.toLocaleString()})`
-      : '';
-
-    if (hasVoucher && appliedVoucher && onRedeemVoucher) {
-      onRedeemVoucher(appliedVoucher.id);
-    }
+    const isDelivery = fulfillment === 'Shipping / Delivery';
+    const refNote = cleanRef ? ` · Ref: ${cleanRef}` : '';
+    const deliveryNote = isDelivery ? ' · Delivery fee shouldered by buyer' : '';
 
     if (onAddTransaction) {
       onAddTransaction({
@@ -176,16 +151,12 @@ export const MerchPage: React.FC<MerchPageProps> = ({
         contact: cleanContact,
         type: 'merch',
         title: selectedItem.name,
-        details: `Size: ${size} · Qty: ${qty} · ${fulfillment}${promoNote}${cleanNotes ? ` · ${cleanNotes}` : ''}`,
+        details: `Size: ${size} · Qty: ${qty} · ${fulfillment}${deliveryNote}${refNote}${cleanNotes ? ` · ${cleanNotes}` : ''}`,
         amount: totalStr,
         paymentMode,
       });
     }
-    const msg = `MCA Merchandise Order\nItem: ${selectedItem.name} (${selectedItem.price})\nSize: ${size}\nQuantity: ${qty}${
-      hasVoucher
-        ? `\nPromo Code: ${appliedVoucher!.code} (-₱${merchDiscountPhp.toLocaleString()})`
-        : ''
-    }\nEstimated Total: ${totalStr}\nName: ${cleanName}\nContact: ${cleanContact}\nClaiming / Delivery: ${fulfillment}\nPayment Mode: ${paymentMode}\nNotes: ${cleanNotes || '—'}`;
+    const msg = `MCA Merchandise Order\nItem: ${selectedItem.name} (${selectedItem.price})\nSize: ${size}\nQuantity: ${qty}\nEstimated Total: ${totalStr}${isDelivery ? ' (excl. delivery fee — shouldered by buyer)' : ''}\nName: ${cleanName}\nContact: ${cleanContact}\nClaiming / Delivery: ${fulfillment}\nPayment Mode: ${paymentMode}${cleanRef ? `\nPayment Ref No.: ${cleanRef}` : ''}\nNotes: ${cleanNotes || '—'}`;
     setActionLinks(
       buildActionLinks(
         contact.phone,
@@ -203,10 +174,8 @@ export const MerchPage: React.FC<MerchPageProps> = ({
             ''
         : ''
     );
+    setPaymentRef('');
     setNotes('');
-    setAppliedVoucher(null);
-    setPromoInput('');
-    setPromoError('');
   };
 
   return (
@@ -459,29 +428,105 @@ export const MerchPage: React.FC<MerchPageProps> = ({
                       Shipping / Delivery
                     </option>
                   </select>
+                  <p className="mb-0 mt-1 text-[0.68rem] text-[var(--gold-light)]">
+                    Note: Delivery / shipping fee is shouldered by the buyer.
+                  </p>
                 </div>
                 <div className="mb-3.5">
-                  <label
-                    htmlFor="merchPaymentMode"
-                    className="mb-1.5 block text-[0.82rem] font-semibold text-[var(--text-muted)]"
-                  >
+                  <label className="mb-1.5 block text-[0.82rem] font-semibold text-[var(--text-muted)]">
                     Payment Mode
                   </label>
-                  <select
-                    id="merchPaymentMode"
-                    className="mca-input"
-                    value={paymentMode}
-                    onChange={(e) => setPaymentMode(e.target.value)}
+                  <div className="mca-input flex items-center font-semibold text-[var(--text)]">
+                    GCash (Local / PH only)
+                  </div>
+                  <p className="mb-0 mt-1 text-[0.68rem] text-[var(--text-muted)]">
+                    No international payment available for merchandise orders.
+                  </p>
+                </div>
+              </div>
+
+              {/* GCash Payment Details */}
+              <div className="mb-4 rounded-xl border border-[var(--border-gold)] bg-[var(--bg-alt)] p-3.5">
+                <span className="mb-2.5 block text-[0.72rem] font-bold uppercase tracking-[0.06em] text-[var(--gold-light)]">
+                  GCash Payment Details (Local / PH Only)
+                </span>
+                <div className="mb-3 flex flex-col items-center gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-3 sm:flex-row sm:items-start">
+                  <div className="shrink-0 rounded-lg border border-[#e5e7eb] bg-white p-1.5 text-center">
+                    <img
+                      src={paymentSettings.gcashQrDataUrl || DEFAULT_GCASH_QR_PATH}
+                      alt="GCash QR Ph Code"
+                      className="h-24 w-24 object-contain"
+                    />
+                    <a
+                      href={paymentSettings.gcashQrDataUrl || DEFAULT_GCASH_QR_PATH}
+                      download="MCA-GCash-QR.png"
+                      className="mt-1 inline-flex items-center gap-1 text-[0.66rem] font-bold text-[#0b1e44] hover:underline"
+                    >
+                      <Download className="h-2.5 w-2.5" />
+                      Save QR
+                    </a>
+                  </div>
+                  <div className="min-w-0 flex-1 text-center sm:text-left">
+                    <span className="block text-[0.68rem] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                      Account Name
+                    </span>
+                    <strong className="mb-2 block text-[0.84rem]">
+                      {paymentSettings.gcashAccountName || 'NEZIL ARJ M. MERILLES'}
+                    </strong>
+                    <span className="block text-[0.68rem] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                      GCash Mobile Number
+                    </span>
+                    <div className="mb-2 flex flex-wrap items-center justify-center gap-2 sm:justify-start">
+                      <strong className="text-[0.96rem] text-[var(--gold-light)]">
+                        {paymentSettings.gcashNumber || '—'}
+                      </strong>
+                      {paymentSettings.gcashNumber && (
+                        <button
+                          type="button"
+                          onClick={handleCopyGcash}
+                          className="mca-btn-secondary inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[0.7rem] font-bold"
+                        >
+                          {copiedGcash ? (
+                            <>
+                              <Check className="h-3 w-3 text-[var(--green)]" />
+                              Copied
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3 w-3" />
+                              Copy
+                            </>
+                          )}
+                        </button>
+                      )}
+                    </div>
+                    <p className="m-0 text-[0.72rem] leading-snug text-[var(--text-muted)]">
+                      {paymentSettings.gcashNote ||
+                        'Scan QR Ph or Express Send exact shirt amount, then enter your Ref # below.'}{' '}
+                      Delivery fee is shouldered by the buyer.
+                    </p>
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="merchPaymentRef"
+                    className="mb-1 block text-[0.78rem] font-semibold text-[var(--text-muted)]"
                   >
-                    {paymentSettings.gcashEnabled && (
-                      <option value="GCash (Local)">GCash (Local / PH)</option>
-                    )}
-                    {paymentSettings.wiseEnabled && (
-                      <option value="Wise (International)">
-                        Wise (International)
-                      </option>
-                    )}
-                  </select>
+                    GCash Reference No.{' '}
+                    <span className="text-[0.68rem] font-normal text-[var(--gold-light)]">
+                      (Required)
+                    </span>
+                  </label>
+                  <input
+                    id="merchPaymentRef"
+                    type="text"
+                    className="mca-input py-2 text-[0.86rem]"
+                    required
+                    placeholder="Enter GCash Ref No."
+                    value={paymentRef}
+                    onChange={(e) => setPaymentRef(e.target.value)}
+                  />
                 </div>
               </div>
 
@@ -500,77 +545,6 @@ export const MerchPage: React.FC<MerchPageProps> = ({
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                 />
-              </div>
-
-              <div className="mb-4 rounded-xl border border-[var(--border)] bg-[var(--bg-alt)] p-3.5">
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-[0.74rem] font-bold uppercase tracking-[0.06em] text-[var(--gold-light)]">
-                    <Tag className="h-3.5 w-3.5" />
-                    Promo / Voucher Code
-                  </span>
-                  {merchDiscountPhp > 0 && (
-                    <span className="text-[0.74rem] font-extrabold text-[var(--green)]">
-                      -₱{merchDiscountPhp.toLocaleString()} applied
-                    </span>
-                  )}
-                </div>
-                {merchVoucherCheck?.valid && appliedVoucher ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[rgba(52,211,153,0.35)] bg-[rgba(52,211,153,0.1)] px-3 py-2 text-[0.78rem]">
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--green)]" />
-                      <strong>{appliedVoucher.code}</strong>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAppliedVoucher(null);
-                        setPromoInput('');
-                        setPromoError('');
-                      }}
-                      className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-[0.7rem] font-bold text-[var(--text-muted)] hover:text-[var(--red)]"
-                    >
-                      <X className="h-3 w-3" /> Remove
-                    </button>
-                  </div>
-                ) : (
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      className="mca-input flex-1 uppercase"
-                      placeholder="Enter code (optional)"
-                      value={promoInput}
-                      onChange={(e) => {
-                        setPromoInput(e.target.value.toUpperCase());
-                        if (promoError) setPromoError('');
-                      }}
-                    />
-                    <button
-                      type="button"
-                      onClick={handleApplyMerchVoucher}
-                      className="mca-btn-secondary shrink-0 cursor-pointer rounded-[10px] px-3.5 py-2 text-[0.78rem] font-bold"
-                    >
-                      Apply
-                    </button>
-                  </div>
-                )}
-                {promoError && (
-                  <p className="mb-0 mt-1.5 text-[0.74rem] font-semibold text-[var(--red)]">
-                    {promoError}
-                  </p>
-                )}
-                {activeBaseTotal !== null && merchDiscountPhp > 0 && activeTotalDisplay && (
-                  <div className="mt-2 flex items-center justify-between border-t border-[var(--border)] pt-2 text-[0.8rem]">
-                    <span className="text-[var(--text-muted)]">Discounted Total</span>
-                    <span>
-                      <s className="mr-2 text-[var(--text-muted)]">
-                        ₱{activeBaseTotal.toLocaleString()}
-                      </s>
-                      <strong className="text-[0.94rem] text-[var(--gold-light)]">
-                        {activeTotalDisplay}
-                      </strong>
-                    </span>
-                  </div>
-                )}
               </div>
 
               <button

@@ -189,7 +189,7 @@ body {
 @media (max-width: 1199px), (hover: none) and (pointer: coarse) {
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
   textarea,
-  select,
+  select:not(.mca-select-compact),
   .mca-input {
     font-size: 16px !important;
   }
