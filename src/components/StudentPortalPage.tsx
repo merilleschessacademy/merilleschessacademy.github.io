@@ -864,7 +864,6 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                       id="studentRegWhatsapp"
                       value={whatsapp}
                       onChange={setWhatsapp}
-                      placeholder="Enter number"
                     />
                   </div>
                 </div>
@@ -1233,7 +1232,6 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                           id="editStuWhatsapp"
                           value={editWhatsapp}
                           onChange={setEditWhatsapp}
-                          placeholder="Enter number"
                         />
                       </div>
                     </div>

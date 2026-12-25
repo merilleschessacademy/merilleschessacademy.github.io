@@ -229,7 +229,6 @@ export const ContactPage: React.FC<ContactPageProps> = ({
                   id="inqWhatsapp"
                   value={whatsapp}
                   onChange={setWhatsapp}
-                  placeholder="Enter number"
                 />
               </div>
             </div>
