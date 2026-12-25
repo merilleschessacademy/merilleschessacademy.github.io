@@ -569,7 +569,7 @@ export const DEFAULT_DATA: SiteData = {
       days: 'Monday - Friday',
       time: '5:00 PM – 9:30 PM PHT',
       sessions: 'Flexible 1-on-1',
-      duration: '1 Hour per session',
+      duration: '1–2 Hours per day',
       venue: 'Zoom & Lichess or Chess.com',
       rate: '₱500',
       rateSub: 'Single session',
@@ -639,8 +639,8 @@ export const DEFAULT_DATA: SiteData = {
   ],
   onlineSlots: [
     { id: '17:00', startPht: '5:00 PM', endPht: '6:00 PM', hour: 17, min: 0 },
-    { id: '18:00', startPht: '6:00 PM', endPht: '7:00 PM', hour: 18, min: 0 },
-    { id: '19:00', startPht: '7:00 PM', endPht: '8:00 PM', hour: 19, min: 0 },
+    { id: '18:10', startPht: '6:10 PM', endPht: '7:10 PM', hour: 18, min: 10 },
+    { id: '19:20', startPht: '7:20 PM', endPht: '8:20 PM', hour: 19, min: 20 },
     { id: '20:30', startPht: '8:30 PM', endPht: '9:30 PM', hour: 20, min: 30 },
   ],
   extraSlotsByDate: {},
@@ -1050,9 +1050,22 @@ export function loadInitialSiteData(): SiteData {
           'Merilles Chess Academy helps beginners build solid habits and prepares competitive players for regional and national tournaments through clear, patient instruction. Choose between private 1-on-1 online lessons from Monday to Friday, or join our weekend classroom batches in Calapan City.';
         const isOldLead = parsed.hero.lead === oldDefaultLead;
 
+        const legacyDefaultSlotIds = ['17:00', '18:00', '19:00', '20:30'];
+        const hasUnmodifiedLegacyOnlineSlots =
+          Array.isArray(parsed.onlineSlots) &&
+          parsed.onlineSlots.length === legacyDefaultSlotIds.length &&
+          parsed.onlineSlots.every(
+            (slot, idx) => slot?.id === legacyDefaultSlotIds[idx]
+          );
+
         return hydrateSiteDataAssets({
           ...cloneData(DEFAULT_DATA),
           ...parsed,
+          onlineSlots: hasUnmodifiedLegacyOnlineSlots
+            ? cloneData(DEFAULT_DATA.onlineSlots)
+            : Array.isArray(parsed.onlineSlots) && parsed.onlineSlots.length > 0
+              ? parsed.onlineSlots
+              : cloneData(DEFAULT_DATA.onlineSlots),
           hero: {
             ...cloneData(DEFAULT_DATA.hero),
             ...parsed.hero,
@@ -1113,6 +1126,11 @@ export function loadInitialSiteData(): SiteData {
                   }
                 : {};
 
+            const onlineDurationUpdated =
+              cls.id === 'online-1on1' && cls.duration === '1 Hour per session'
+                ? { duration: '1–2 Hours per day' }
+                : {};
+
             if (cls.promoRate !== undefined) {
               const isOldTenSessionPromo =
                 (cls.id === 'beginner-f2f' || cls.id === 'advanced-f2f') &&
@@ -1122,6 +1140,7 @@ export function loadInitialSiteData(): SiteData {
               return {
                 ...cls,
                 ...eliteUpdated,
+                ...onlineDurationUpdated,
                 rateSub: cleanedRateSub,
                 promoLabel:
                   cls.promoLabel === '10-Session Package (Discounted)'
@@ -1140,11 +1159,17 @@ export function loadInitialSiteData(): SiteData {
               };
             }
             if (!defaultMatch || !defaultMatch.promoRate) {
-              return { ...cls, ...eliteUpdated, rateSub: cleanedRateSub };
+              return {
+                ...cls,
+                ...eliteUpdated,
+                ...onlineDurationUpdated,
+                rateSub: cleanedRateSub,
+              };
             }
             return {
               ...cls,
               ...eliteUpdated,
+              ...onlineDurationUpdated,
               rateSub: cleanedRateSub,
               promoLabel: cls.promoLabel ?? defaultMatch.promoLabel,
               promoRate: defaultMatch.promoRate,
@@ -1524,6 +1549,29 @@ export function getTodayManilaStr(): string {
     month: '2-digit',
     day: '2-digit',
   }).format(new Date());
+}
+
+export function getNowManilaMinutes(): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Manila',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date());
+  const hh = Number(parts.find((p) => p.type === 'hour')?.value ?? '0');
+  const mm = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+  return (Number.isFinite(hh) ? hh : 0) * 60 + (Number.isFinite(mm) ? mm : 0);
+}
+
+export function isOnlineSlotPassedForDate(
+  dateStr: string,
+  slot: Pick<OnlineSlot, 'hour' | 'min'>,
+  todayManilaStr: string = getTodayManilaStr(),
+  nowManilaMinutes: number = getNowManilaMinutes()
+): boolean {
+  if (dateStr < todayManilaStr) return true;
+  if (dateStr > todayManilaStr) return false;
+  return slot.hour * 60 + slot.min <= nowManilaMinutes;
 }
 
 export function computeAgeFromBirthdate(

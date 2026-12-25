@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarDays,
   Check,
@@ -41,9 +41,11 @@ import {
   formatStudentRatingsSummary,
   getAccountLearners,
   getF2FTrackSlotInfo,
+  getNowManilaMinutes,
   getOnlineSlotsForDate,
   getStatusPillClasses,
   getTodayManilaStr,
+  isOnlineSlotPassedForDate,
   normalizeChessLevel,
   parsePhpNumber,
   validateVoucherCode,
@@ -203,12 +205,19 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
   }, [detectedTz]);
 
   const [todayManilaStr, setTodayManilaStr] = useState(() => getTodayManilaStr());
+  const [nowManilaMinutes, setNowManilaMinutes] = useState(() =>
+    getNowManilaMinutes()
+  );
 
   useEffect(() => {
     const updateClocks = () => {
       const now = new Date();
       const latestManila = getTodayManilaStr();
+      const latestManilaMins = getNowManilaMinutes();
       setTodayManilaStr((prev) => (prev === latestManila ? prev : latestManila));
+      setNowManilaMinutes((prev) =>
+        prev === latestManilaMins ? prev : latestManilaMins
+      );
       const manilaFmt = new Intl.DateTimeFormat(undefined, {
         timeZone: 'Asia/Manila',
         hour: 'numeric',
@@ -235,7 +244,7 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
       });
     };
     updateClocks();
-    const id = window.setInterval(updateClocks, 15000);
+    const id = window.setInterval(updateClocks, 10000);
     return () => window.clearInterval(id);
   }, [selectedTz]);
 
@@ -247,7 +256,7 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
   const weekendsOpenForOnline =
     allowedOnlineDays.includes(0) || allowedOnlineDays.includes(6);
 
-  // Rolling 3-week (21 calendar days) booking window filtered by open days configured in Admin
+  // Rolling 3-week (21 calendar days) booking window filtered by open days & real-time cutoff for today
   const { openWeekdaySet, firstOpenDateStr, lastOpenDateStr } = useMemo(() => {
     const [y, m, d] = todayManilaStr.split('-').map(Number);
     const cursor = new Date(y, m - 1, d);
@@ -263,9 +272,27 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
           cursor.getMonth(),
           cursor.getDate()
         );
-        if (!first) first = ymd;
-        set.add(ymd);
-        last = ymd;
+        const daySlots = getOnlineSlotsForDate(
+          ymd,
+          onlineSlots,
+          extraSlotsByDate
+        );
+        const hasFutureSlots =
+          ymd !== todayManilaStr ||
+          daySlots.some(
+            (slot) =>
+              !isOnlineSlotPassedForDate(
+                ymd,
+                slot,
+                todayManilaStr,
+                nowManilaMinutes
+              )
+          );
+        if (hasFutureSlots) {
+          if (!first) first = ymd;
+          set.add(ymd);
+          last = ymd;
+        }
       }
       cursor.setDate(cursor.getDate() + 1);
     }
@@ -274,7 +301,13 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
       firstOpenDateStr: first || todayManilaStr,
       lastOpenDateStr: last || todayManilaStr,
     };
-  }, [todayManilaStr, allowedOnlineDays]);
+  }, [
+    todayManilaStr,
+    nowManilaMinutes,
+    allowedOnlineDays,
+    onlineSlots,
+    extraSlotsByDate,
+  ]);
 
   const [tY, tM] = useMemo(
     () => firstOpenDateStr.split('-').map(Number),
@@ -287,18 +320,49 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
 
   const [viewYear, setViewYear] = useState(tY);
   const [viewMonth, setViewMonth] = useState(tM - 1);
-  // Multi-day schedule selection (dateStr -> slotId). Maximum 1 hour (1 slot) per day.
-  const [selectedSessions, setSelectedSessions] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (viewYear < tY || (viewYear === tY && viewMonth < tM - 1)) {
+      setViewYear(tY);
+      setViewMonth(tM - 1);
+    }
+  }, [tY, tM, viewYear, viewMonth]);
+  // Multi-day schedule selection (dateStr -> slotId[]). Maximum 2 hours (2 slots) per day.
+  const [selectedSessions, setSelectedSessions] = useState<Record<string, string[]>>({});
   const [timeModalDateStr, setTimeModalDateStr] = useState<string | null>(null);
+  const [focusedDateStr, setFocusedDateStr] = useState<string>(firstOpenDateStr);
+  const dayButtonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const pendingFocusDateRef = useRef<string | null>(null);
+
+  const activeFocusedDateStr = openWeekdaySet.has(focusedDateStr)
+    ? focusedDateStr
+    : firstOpenDateStr;
+
+  const closeTimeModal = useCallback(() => {
+    setTimeModalDateStr((prev) => {
+      if (prev) pendingFocusDateRef.current = prev;
+      return null;
+    });
+  }, []);
 
   useEffect(() => {
     if (!timeModalDateStr) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setTimeModalDateStr(null);
+      if (e.key === 'Escape') closeTimeModal();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [timeModalDateStr]);
+  }, [timeModalDateStr, closeTimeModal]);
+
+  useEffect(() => {
+    if (timeModalDateStr || !pendingFocusDateRef.current) return;
+    const target = pendingFocusDateRef.current;
+    const btn = dayButtonRefs.current[target];
+    if (btn) {
+      btn.focus({ preventScroll: true });
+      pendingFocusDateRef.current = null;
+    }
+  }, [viewYear, viewMonth, timeModalDateStr, focusedDateStr]);
 
   // Online booking form state
   const [paymentMode, setPaymentMode] = useState(
@@ -465,16 +529,29 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
 
   // Sorted list of selected online sessions for display, rate calculation, and submission
   const selectedSessionList = useMemo(() => {
-    return Object.entries(selectedSessions)
-      .filter(([dateStr, slotId]) => openWeekdaySet.has(dateStr) && slotId)
+    const entries: Array<{
+      dateStr: string;
+      slotId: string;
+      slotObj: OnlineSlot | null;
+      dateLabel: string;
+      localRange: string;
+    }> = [];
+
+    Object.entries(selectedSessions)
+      .filter(
+        ([dateStr, slotIds]) =>
+          openWeekdaySet.has(dateStr) &&
+          Array.isArray(slotIds) &&
+          slotIds.length > 0
+      )
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([dateStr, slotId]) => {
+      .forEach(([dateStr, slotIds]) => {
         const daySlots = getOnlineSlotsForDate(
           dateStr,
           onlineSlots,
           extraSlotsByDate
         );
-        const slotObj = daySlots.find((s) => s.id === slotId) || null;
+        const taken = bookedMap[dateStr] || [];
         const [y, m, d] = dateStr.split('-').map(Number);
         const dateObj = new Date(y, m - 1, d);
         const dateLabel = dateObj.toLocaleDateString(undefined, {
@@ -483,31 +560,77 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
           day: 'numeric',
           year: 'numeric',
         });
-        const localRange = slotObj
-          ? getLocalSlotRange(dateStr, slotObj, selectedTz)
-          : '';
-        return {
-          dateStr,
-          slotId,
-          slotObj,
-          dateLabel,
-          localRange,
-        };
+
+        const uniqueSortedIds = Array.from(new Set(slotIds))
+          .filter((slotId) => {
+            if (taken.includes(slotId)) return false;
+            const slotObj = daySlots.find((s) => s.id === slotId);
+            if (!slotObj) return false;
+            return !isOnlineSlotPassedForDate(
+              dateStr,
+              slotObj,
+              todayManilaStr,
+              nowManilaMinutes
+            );
+          })
+          .slice(0, 2)
+          .sort((idA, idB) => {
+            const slotA = daySlots.find((s) => s.id === idA);
+            const slotB = daySlots.find((s) => s.id === idB);
+            const minA = slotA ? slotA.hour * 60 + slotA.min : 9999;
+            const minB = slotB ? slotB.hour * 60 + slotB.min : 9999;
+            return minA - minB;
+          });
+
+        uniqueSortedIds.forEach((slotId) => {
+          const slotObj = daySlots.find((s) => s.id === slotId) || null;
+          const localRange = slotObj
+            ? getLocalSlotRange(dateStr, slotObj, selectedTz)
+            : '';
+          entries.push({
+            dateStr,
+            slotId,
+            slotObj,
+            dateLabel,
+            localRange,
+          });
+        });
       });
-  }, [selectedSessions, openWeekdaySet, onlineSlots, extraSlotsByDate, selectedTz]);
+
+    return entries;
+  }, [
+    selectedSessions,
+    openWeekdaySet,
+    onlineSlots,
+    extraSlotsByDate,
+    bookedMap,
+    selectedTz,
+    todayManilaStr,
+    nowManilaMinutes,
+  ]);
+
+  const selectedDaysCount = useMemo(
+    () => new Set(selectedSessionList.map((s) => s.dateStr)).size,
+    [selectedSessionList]
+  );
 
   const sessionCount = selectedSessionList.length;
 
   const singleSessionPhp = parsePhpNumber(onlineCls?.rate || '₱500') ?? 500;
   const tenSessionPackagePhp = parsePhpNumber(onlineCls?.promoRate || '₱4000') ?? 4000;
+  const tenPackageCount = Math.floor(sessionCount / 10);
+  const remainderSessions = sessionCount % 10;
   const is10PkgActive = sessionCount >= 10;
   const regularUndiscountedPhp = (sessionCount > 0 ? sessionCount : 1) * singleSessionPhp;
   const onlineBaseSubtotal =
     sessionCount === 0
       ? singleSessionPhp
-      : is10PkgActive
-        ? tenSessionPackagePhp
-        : sessionCount * singleSessionPhp;
+      : tenPackageCount * tenSessionPackagePhp +
+        remainderSessions * singleSessionPhp;
+  const onlinePackageSavingsPhp = Math.max(
+    0,
+    tenPackageCount * (10 * singleSessionPhp - tenSessionPackagePhp)
+  );
 
   const onlineVoucherCheck = useMemo(
     () =>
@@ -618,6 +741,113 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
     setTimeModalDateStr(null);
   };
 
+  const moveCalendarFocus = useCallback(
+    (key: string, fromYmd?: string) => {
+      const current =
+        fromYmd && openWeekdaySet.has(fromYmd)
+          ? fromYmd
+          : activeFocusedDateStr;
+      if (!current) return;
+
+      const parseLocal = (ymd: string) => {
+        const [y, m, d] = ymd.split('-').map(Number);
+        return new Date(y, m - 1, d);
+      };
+      const addDays = (baseYmd: string, delta: number) => {
+        const dt = parseLocal(baseYmd);
+        dt.setDate(dt.getDate() + delta);
+        return formatYMD(dt.getFullYear(), dt.getMonth(), dt.getDate());
+      };
+
+      let nextYmd: string | null = null;
+      if (key === 'Home') {
+        nextYmd = firstOpenDateStr;
+      } else if (key === 'End') {
+        nextYmd = lastOpenDateStr;
+      } else if (key === 'ArrowRight' || key === 'ArrowLeft') {
+        const step = key === 'ArrowRight' ? 1 : -1;
+        for (let offset = 1; offset <= 28; offset++) {
+          const candidate = addDays(current, step * offset);
+          if (openWeekdaySet.has(candidate)) {
+            nextYmd = candidate;
+            break;
+          }
+          if (step > 0 && candidate > lastOpenDateStr) break;
+          if (step < 0 && candidate < firstOpenDateStr) break;
+        }
+      } else if (key === 'ArrowDown' || key === 'ArrowUp') {
+        const dir = key === 'ArrowDown' ? 1 : -1;
+        const directTarget = addDays(current, dir * 7);
+        if (openWeekdaySet.has(directTarget)) {
+          nextYmd = directTarget;
+        } else {
+          for (let offset = 7; offset >= 1; offset--) {
+            const candidate = addDays(current, dir * offset);
+            if (openWeekdaySet.has(candidate)) {
+              nextYmd = candidate;
+              break;
+            }
+          }
+        }
+      }
+
+      const resolved = nextYmd && openWeekdaySet.has(nextYmd) ? nextYmd : current;
+      setFocusedDateStr(resolved);
+      const [ny, nm] = resolved.split('-').map(Number);
+      if (ny !== viewYear || nm - 1 !== viewMonth) {
+        pendingFocusDateRef.current = resolved;
+        setViewYear(ny);
+        setViewMonth(nm - 1);
+      } else {
+        dayButtonRefs.current[resolved]?.focus({ preventScroll: true });
+      }
+    },
+    [
+      activeFocusedDateStr,
+      firstOpenDateStr,
+      lastOpenDateStr,
+      openWeekdaySet,
+      viewYear,
+      viewMonth,
+    ]
+  );
+
+  useEffect(() => {
+    if (enrollTab !== 'online' || !isOnlineOpen || timeModalDateStr) return;
+
+    const onCalendarKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.key !== 'ArrowLeft' &&
+        e.key !== 'ArrowRight' &&
+        e.key !== 'ArrowUp' &&
+        e.key !== 'ArrowDown' &&
+        e.key !== 'Home' &&
+        e.key !== 'End'
+      ) {
+        return;
+      }
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]') ||
+          (target.closest('form') && target.closest('button, a')))
+      ) {
+        return;
+      }
+
+      e.preventDefault();
+      const focusedYmdAttr = target
+        ?.closest('[data-cal-ymd]')
+        ?.getAttribute('data-cal-ymd');
+      moveCalendarFocus(e.key, focusedYmdAttr || undefined);
+    };
+
+    window.addEventListener('keydown', onCalendarKeyDown);
+    return () => window.removeEventListener('keydown', onCalendarKeyDown);
+  }, [enrollTab, isOnlineOpen, timeModalDateStr, moveCalendarFocus]);
+
   const handleApplyOnlineVoucher = () => {
     const check = validateVoucherCode(
       onlinePromoInput,
@@ -671,7 +901,7 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
     }
     if (sessionCount === 0) {
       setErrorMsg(
-        'Please select at least one schedule on the calendar first (up to 10 days, 1 hour per day).'
+        'Please select at least one schedule on the calendar first (1–2 hours per day).'
       );
       setActionLinks(null);
       return;
@@ -709,6 +939,28 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
       return;
     }
 
+    const liveTodayStr = getTodayManilaStr();
+    const liveNowMinutes = getNowManilaMinutes();
+    const hasExpiredSelection = selectedSessionList.some(
+      (item) =>
+        !item.slotObj ||
+        isOnlineSlotPassedForDate(
+          item.dateStr,
+          item.slotObj,
+          liveTodayStr,
+          liveNowMinutes
+        )
+    );
+    if (hasExpiredSelection) {
+      setTodayManilaStr(liveTodayStr);
+      setNowManilaMinutes(liveNowMinutes);
+      setErrorMsg(
+        'One or more selected time slots for today have already passed. Please select an upcoming schedule.'
+      );
+      setActionLinks(null);
+      return;
+    }
+
     // Book all selected slots atomically
     const bookings = selectedSessionList.map((item) => ({
       dateStr: item.dateStr,
@@ -725,12 +977,16 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
     const voucherNote = hasVoucher
       ? ` · Promo: ${appliedOnlineVoucher!.code} (-₱${onlineVoucherDiscountPhp.toLocaleString()})`
       : '';
-    const pkgNote = is10PkgActive ? ' · 10-Session Promo (-₱1,000)' : '';
+    const pkgNote = is10PkgActive
+      ? ` · 10-Session Promo (-₱${onlinePackageSavingsPhp.toLocaleString()})`
+      : '';
     const refNote = cleanRef ? ` · Ref: ${cleanRef}` : '';
     const finalAmountLabel = `₱${onlineFinalPhp.toLocaleString()}${
-      is10PkgActive
+      sessionCount === 10
         ? ' (10-Session Package)'
-        : ` (${sessionCount} session${sessionCount > 1 ? 's' : ''})`
+        : is10PkgActive
+          ? ` (${sessionCount} sessions · 10-Session Package applied)`
+          : ` (${sessionCount} session${sessionCount > 1 ? 's' : ''})`
     }`;
 
     if (hasVoucher && appliedOnlineVoucher && onRedeemVoucher) {
@@ -786,14 +1042,14 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
       .join('\n');
 
     const msg = `MCA 1-on-1 Online Booking (${sessionCount} Session${sessionCount > 1 ? 's' : ''})\n` +
-      `Schedules Booked (1 hr/day):\n${scheduleMessageLines}\n` +
+      `Schedules Booked (${selectedDaysCount} day${selectedDaysCount > 1 ? 's' : ''}, ${sessionCount} hr${sessionCount > 1 ? 's' : ''}):\n${scheduleMessageLines}\n` +
       `Student: ${cleanName}\n` +
       `Birthdate: ${cleanBirthdate}\n` +
       `Age: ${cleanAge}\n` +
       `Chess Level: ${cleanLevel}\n` +
       (onlineRatingsSummary ? `Chess Ratings: ${onlineRatingsSummary}\n` : '') +
       (cleanFb ? `Facebook: ${cleanFb}\n` : '') +
-      (is10PkgActive ? `Promo: 10-Session Package (-₱1,000 automatic discount)\n` : '') +
+      (is10PkgActive ? `Promo: 10-Session Package (-₱${onlinePackageSavingsPhp.toLocaleString()} automatic discount)\n` : '') +
       (hasVoucher ? `Promo Code: ${appliedOnlineVoucher!.code} (-₱${onlineVoucherDiscountPhp.toLocaleString()})\n` : '') +
       `Rate: ${finalAmountLabel}\n` +
       `Payment Mode: ${paymentMode}\n` +
@@ -1470,7 +1726,11 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                 ))}
               </div>
 
-              <div className="grid grid-cols-7 gap-1.5">
+              <div
+                className="grid grid-cols-7 gap-1.5"
+                role="grid"
+                aria-label={`${monthLabel} online coaching calendar`}
+              >
                 {Array.from({ length: firstDow }).map((_, idx) => (
                   <div key={`empty-${idx}`} className="h-[50px]" />
                 ))}
@@ -1487,12 +1747,36 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                     extraSlotsByDate
                   );
                   const taken = bookedMap[ymd] || [];
+                  const unpassedSlots = daySlots.filter(
+                    (s) =>
+                      !isOnlineSlotPassedForDate(
+                        ymd,
+                        s,
+                        todayManilaStr,
+                        nowManilaMinutes
+                      )
+                  );
+                  const availableOpenSlots = unpassedSlots.filter(
+                    (s) => !taken.includes(s.id)
+                  );
                   const isFull =
-                    daySlots.length > 0 && taken.length >= daySlots.length;
-                  const isPartial = taken.length > 0 && !isFull;
-                  const isSelected = Boolean(selectedSessions[ymd]);
+                    unpassedSlots.length > 0 && availableOpenSlots.length === 0;
+                  const isPartial =
+                    unpassedSlots.length > 0 &&
+                    availableOpenSlots.length < daySlots.length &&
+                    !isFull;
+                  const selectedHoursForDay = (selectedSessions[ymd] || []).filter(
+                    (slotId) => {
+                      const slotObj = unpassedSlots.find((s) => s.id === slotId);
+                      return Boolean(slotObj && !taken.includes(slotId));
+                    }
+                  ).length;
+                  const isSelected = selectedHoursForDay > 0;
                   const isToday = ymd === todayManilaStr;
+                  const allTodaySlotsPassed =
+                    isToday && isAllowedDay && !isPast && unpassedSlots.length === 0;
                   const disabled = !isAllowedDay || !isInWindow;
+                  const isFocusedDate = !disabled && ymd === activeFocusedDateStr;
 
                   const dotColor = isSelected
                     ? 'bg-[var(--gold-light)]'
@@ -1504,35 +1788,61 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
 
                   const lockTitle = !isAllowedDay
                     ? 'Not open for online coaching on this day'
-                    : !isPast && !isInWindow
-                      ? 'Not yet open — schedules open 3 weeks in advance at a time'
-                      : undefined;
+                    : allTodaySlotsPassed
+                      ? "All of today's time slots have passed — please pick an upcoming day"
+                      : !isPast && !isInWindow
+                        ? 'Not yet open — schedules open 3 weeks in advance at a time'
+                        : isToday
+                          ? 'Today (remaining upcoming slots available)'
+                          : undefined;
 
                   return (
                     <button
                       key={ymd}
+                      ref={(el) => {
+                        if (el) {
+                          dayButtonRefs.current[ymd] = el;
+                        } else {
+                          delete dayButtonRefs.current[ymd];
+                        }
+                      }}
+                      data-cal-ymd={ymd}
                       type="button"
                       disabled={disabled}
+                      tabIndex={disabled ? -1 : isFocusedDate ? 0 : -1}
                       title={lockTitle}
+                      onFocus={() => {
+                        if (!disabled) setFocusedDateStr(ymd);
+                      }}
                       onClick={() => {
+                        setFocusedDateStr(ymd);
                         setTimeModalDateStr(ymd);
                       }}
-                      className={`flex h-[52px] flex-col items-center justify-center gap-[2px] rounded-[10px] border text-[0.88rem] transition ${
+                      className={`flex h-[52px] flex-col items-center justify-center gap-[2px] rounded-[10px] border text-[0.88rem] transition focus:border-[var(--gold-light)] focus:outline-none focus:ring-2 focus:ring-[var(--gold-light)] ${
                         isSelected
                           ? 'border-[var(--gold)] bg-[rgba(212,175,55,0.22)] font-extrabold text-[var(--gold-light)] shadow-xs'
                           : isToday
-                            ? 'mca-cal-day-today bg-[var(--bg-alt)] font-semibold'
+                            ? 'mca-cal-day-today font-bold'
                             : 'border-[var(--border)] bg-[var(--bg-alt)] font-semibold'
                       } ${
                         disabled
-                          ? 'cursor-not-allowed border-[var(--border)] bg-transparent opacity-35'
+                          ? `cursor-not-allowed ${isToday ? 'opacity-85' : 'border-[var(--border)] bg-transparent opacity-35'}`
                           : 'cursor-pointer hover:-translate-y-px hover:border-[var(--gold-light)]'
                       }`}
                     >
                       <span>{dayNum}</span>
                       {isSelected ? (
                         <span className="text-[0.6rem] font-extrabold tracking-tight text-[var(--gold-light)]">
-                          1 hr ✓
+                          {selectedHoursForDay} {selectedHoursForDay === 1 ? 'hr' : 'hrs'} ✓
+                        </span>
+                      ) : isToday ? (
+                        <span className="inline-flex items-center gap-1 text-[0.55rem] font-extrabold uppercase leading-none tracking-wider">
+                          Today
+                          {!disabled && (
+                            <span
+                              className={`h-1.5 w-1.5 rounded-full ${dotColor}`}
+                            />
+                          )}
                         </span>
                       ) : !disabled ? (
                         <span
@@ -1571,6 +1881,9 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                   Schedules open 3 weeks at a time to ensure coach availability
                   and prevent overly early advance bookings.
                 </p>
+                <p className="mb-0 mt-1 hidden text-[0.72rem] leading-relaxed text-[var(--text-muted)] sm:block">
+                  Keyboard: Use arrow keys to move across open dates and press Enter to view time slots.
+                </p>
               </div>
             </div>
 
@@ -1592,7 +1905,9 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                             : 'border border-dashed border-[var(--border)] text-[var(--text-muted)]'
                       }`}
                     >
-                      {sessionCount} / 10 Days
+                      {sessionCount <= 10
+                        ? `${sessionCount} / 10 Sessions`
+                        : `${sessionCount} Sessions`}
                     </span>
                   </div>
 
@@ -1609,39 +1924,39 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
 
                 {/* 10-Session Promo Notice */}
                 {is10PkgActive ? (
-                  <div className="mt-2.5 flex items-center justify-between rounded-lg border border-[var(--border-gold)] bg-[rgba(212,175,55,0.12)] px-3 py-2 text-[0.76rem]">
+                  <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-gold)] bg-[rgba(212,175,55,0.12)] px-3 py-2 text-[0.76rem]">
                     <div className="flex items-center gap-1.5 font-bold text-[var(--gold-light)]">
                       <span>🎉</span>
                       <span>10-Session Discount Applied!</span>
                     </div>
                     <span className="font-extrabold text-[var(--green)]">
-                      Save ₱1,000 (₱4,000 Total)
+                      Save ₱{onlinePackageSavingsPhp.toLocaleString()} (₱{onlineBaseSubtotal.toLocaleString()} Total)
                     </span>
                   </div>
                 ) : sessionCount > 0 ? (
                   <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[0.74rem] text-[var(--text-muted)]">
                     <span>
-                      Rate: <strong className="text-[var(--text)]">₱500/hr</strong> · Current:{' '}
+                      Rate: <strong className="text-[var(--text)]">₱{singleSessionPhp.toLocaleString()}/hr</strong> · Current:{' '}
                       <strong className="text-[var(--gold-light)]">
-                        ₱{(sessionCount * 500).toLocaleString()}
+                        ₱{onlineBaseSubtotal.toLocaleString()}
                       </strong>
                     </span>
                     <span className="font-semibold text-[var(--gold-light)]">
-                      Select {10 - sessionCount} more weekday{10 - sessionCount > 1 ? 's' : ''} to get the 10-Session Package at ₱4,000!
+                      Add {10 - sessionCount} more hour{10 - sessionCount > 1 ? 's' : ''} (1–2 hrs/day) to get the 10-Session Package at ₱{tenSessionPackagePhp.toLocaleString()}!
                     </span>
                   </div>
                 ) : (
                   <p className="mb-0 mt-2.5 text-[0.78rem] leading-relaxed text-[var(--text-muted)]">
-                    Click any open weekday on the calendar to pick a time slot (<strong>1 hour per day</strong>, up to 10 days).
+                    Click any open weekday on the calendar to pick time slots (<strong>1–2 hours per day</strong>). Book 10 hours to unlock the ₱{tenSessionPackagePhp.toLocaleString()} package.
                   </p>
                 )}
 
-                {/* Compact List of Chosen Days */}
+                {/* Compact List of Chosen Sessions */}
                 {sessionCount > 0 && (
                   <div className="mt-2.5 grid max-h-[190px] grid-cols-1 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
                     {selectedSessionList.map((item) => (
                       <div
-                        key={item.dateStr}
+                        key={`${item.dateStr}-${item.slotId}`}
                         className="flex items-center justify-between gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 transition hover:border-[var(--border-gold)]"
                       >
                         <button
@@ -1649,7 +1964,7 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                           onClick={() => setTimeModalDateStr(item.dateStr)}
                           title={
                             item.slotObj
-                              ? `${item.dateLabel} · ${item.slotObj.startPht}–${item.slotObj.endPht} PHT (${clocks.tzAbbr || 'Local'}: ${item.localRange}) — Click to change`
+                              ? `${item.dateLabel} · ${item.slotObj.startPht}–${item.slotObj.endPht} PHT (${clocks.tzAbbr || 'Local'}: ${item.localRange}) — Click to edit this day`
                               : 'Click to pick time'
                           }
                           className="min-w-0 flex-1 cursor-pointer bg-transparent p-0 text-left"
@@ -1660,7 +1975,7 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                           {item.slotObj ? (
                             <span className="block text-[0.69rem] font-semibold leading-snug text-[var(--gold-light)]">
                               <Clock className="mr-0.5 inline h-2.5 w-2.5" />
-                              {item.slotObj.startPht} PHT
+                              {item.slotObj.startPht} – {item.slotObj.endPht} PHT
                               <span className="block text-[0.66rem] font-normal leading-snug text-[var(--text-muted)]">
                                 {clocks.tzAbbr || 'Local'}: {item.localRange}
                               </span>
@@ -1677,12 +1992,19 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                           onClick={() =>
                             setSelectedSessions((prev) => {
                               const next = { ...prev };
-                              delete next[item.dateStr];
+                              const filtered = (next[item.dateStr] || []).filter(
+                                (id) => id !== item.slotId
+                              );
+                              if (filtered.length > 0) {
+                                next[item.dateStr] = filtered;
+                              } else {
+                                delete next[item.dateStr];
+                              }
                               return next;
                             })
                           }
-                          title="Remove this schedule"
-                          aria-label={`Remove ${item.dateLabel}`}
+                          title="Remove this slot"
+                          aria-label={`Remove ${item.dateLabel} ${item.slotObj?.startPht || ''}`}
                           className="grid h-5 w-5 shrink-0 cursor-pointer place-items-center rounded border border-[var(--border)] bg-[var(--bg-alt)] text-[var(--text-muted)] hover:border-[var(--red)] hover:text-[var(--red)]"
                         >
                           <X className="h-2.5 w-2.5" />
@@ -1975,13 +2297,15 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                       <span className="font-semibold text-[var(--text-muted)]">
                         {sessionCount === 0
                           ? 'Total Due (Preview · 1 session)'
-                          : is10PkgActive
+                          : sessionCount === 10
                             ? 'Total Due (10-Session Package · Discounted)'
-                            : `Total Due (${sessionCount} ${sessionCount === 1 ? 'session' : 'sessions'})`}
+                            : is10PkgActive
+                              ? `Total Due (${sessionCount} sessions · 10-Session Promo)`
+                              : `Total Due (${sessionCount} ${sessionCount === 1 ? 'session' : 'sessions'})`}
                       </span>
                       {is10PkgActive && (
                         <span className="ml-2 inline-block rounded-full bg-[rgba(34,197,94,0.15)] px-2 py-0.5 text-[0.7rem] font-bold text-[var(--green)]">
-                          Save ₱1,000
+                          Save ₱{onlinePackageSavingsPhp.toLocaleString()}
                         </span>
                       )}
                     </div>
@@ -2730,22 +3054,38 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
           extraSlotsByDate
         );
         const takenForModal = bookedMap[timeModalDateStr] || [];
-        const openCount = Math.max(
-          0,
-          modalSlots.length - takenForModal.length
-        );
-        const currentSlotIdForDay = selectedSessions[timeModalDateStr] || null;
-        const currentSlotObj = currentSlotIdForDay
-          ? modalSlots.find((s) => s.id === currentSlotIdForDay) || null
-          : null;
+        const isModalSlotPassed = (slot: OnlineSlot) =>
+          isOnlineSlotPassedForDate(
+            timeModalDateStr,
+            slot,
+            todayManilaStr,
+            nowManilaMinutes
+          );
+        const openCount = modalSlots.filter(
+          (slot) => !takenForModal.includes(slot.id) && !isModalSlotPassed(slot)
+        ).length;
+        const allSlotsPassedForModal =
+          modalSlots.length > 0 && modalSlots.every(isModalSlotPassed);
+        const currentSlotIdsForDay = (selectedSessions[timeModalDateStr] || [])
+          .filter((id) => {
+            if (takenForModal.includes(id)) return false;
+            const slotObj = modalSlots.find((s) => s.id === id);
+            return Boolean(slotObj && !isModalSlotPassed(slotObj));
+          })
+          .slice(0, 2);
+        const currentSlotObjs = currentSlotIdsForDay
+          .map((id) => modalSlots.find((s) => s.id === id))
+          .filter((s): s is OnlineSlot => Boolean(s))
+          .sort((a, b) => a.hour * 60 + a.min - (b.hour * 60 + b.min));
+        const atDailyLimit = currentSlotIdsForDay.length >= 2;
 
         return (
           <div
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
             role="dialog"
             aria-modal="true"
-            aria-label={`Choose a time slot for ${modalDateLabel}`}
-            onClick={() => setTimeModalDateStr(null)}
+            aria-label={`Choose 1 to 2 time slots for ${modalDateLabel}`}
+            onClick={closeTimeModal}
           >
             <div
               className="mca-card-shadow relative w-full max-w-[600px] rounded-2xl border border-[var(--border-gold)] bg-[var(--surface)] p-5"
@@ -2755,18 +3095,22 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                 <div>
                   <span className="inline-flex items-center gap-1.5 text-[0.7rem] font-bold uppercase tracking-[0.08em] text-[var(--gold-light)]">
                     <CalendarDays className="h-3.5 w-3.5" />
-                    Select 1 Hour for this Day
+                    Select 1–2 Hours for this Day
                   </span>
                   <h3 className="m-0 mt-0.5 text-[1.1rem] font-extrabold text-[var(--text)]">
                     {modalDateLabel}
                   </h3>
                   <p className="mb-0 mt-0.5 text-[0.74rem] text-[var(--text-muted)]">
-                    {openCount} of {modalSlots.length} slots open · Zoom &amp; Lichess / Chess.com
+                    {openCount} of {modalSlots.length} slots open ·{' '}
+                    <strong className="text-[var(--gold-light)]">
+                      {currentSlotObjs.length}/2 hrs picked today
+                    </strong>{' '}
+                    · Zoom &amp; Lichess / Chess.com
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setTimeModalDateStr(null)}
+                  onClick={closeTimeModal}
                   aria-label="Close time slot popup"
                   className="grid h-7 w-7 shrink-0 cursor-pointer place-items-center rounded-lg border border-[var(--border)] bg-[var(--bg-alt)] text-[var(--text-muted)] transition hover:border-[var(--border-gold)] hover:text-[var(--gold-light)]"
                 >
@@ -2774,14 +3118,41 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                 </button>
               </div>
 
-              {/* Status bar if date already has a slot */}
-              {currentSlotObj && (
-                <div className="mb-2.5 flex items-center justify-between rounded-lg border border-[var(--border-gold)] bg-[rgba(212,175,55,0.12)] px-3 py-1.5 text-[0.75rem]">
-                  <div>
-                    <span className="text-[var(--text-muted)]">Current: </span>
+              {allSlotsPassedForModal && (
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[rgba(248,113,113,0.4)] bg-[rgba(248,113,113,0.1)] px-3 py-2 text-[0.76rem]">
+                  <span className="font-semibold text-[var(--text)]">
+                    All booking times for today have passed.
+                  </span>
+                  {firstOpenDateStr && firstOpenDateStr !== timeModalDateStr && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFocusedDateStr(firstOpenDateStr);
+                        setTimeModalDateStr(firstOpenDateStr);
+                      }}
+                      className="mca-btn-primary cursor-pointer rounded-md px-2.5 py-1 text-[0.72rem] font-bold"
+                    >
+                      Next Open Day →
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Status bar if date already has 1 or 2 slots */}
+              {currentSlotObjs.length > 0 && (
+                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-gold)] bg-[rgba(212,175,55,0.12)] px-3 py-2 text-[0.75rem]">
+                  <div className="min-w-0 flex-1">
+                    <span className="text-[var(--text-muted)]">Picked: </span>
                     <strong className="text-[var(--gold-light)]">
-                      {currentSlotObj.startPht} – {currentSlotObj.endPht} PHT
+                      {currentSlotObjs
+                        .map((s) => `${s.startPht} – ${s.endPht} PHT`)
+                        .join(' & ')}
                     </strong>
+                    {atDailyLimit && (
+                      <span className="mt-0.5 block text-[0.69rem] text-[var(--text-muted)]">
+                        Max 2 hours per day reached — tap a picked slot below to swap.
+                      </span>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -2791,11 +3162,10 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                         delete next[timeModalDateStr];
                         return next;
                       });
-                      setTimeModalDateStr(null);
                     }}
-                    className="cursor-pointer text-[0.72rem] font-bold text-[var(--red)] hover:underline"
+                    className="shrink-0 cursor-pointer text-[0.72rem] font-bold text-[var(--red)] hover:underline"
                   >
-                    Remove Day
+                    Clear Day
                   </button>
                 </div>
               )}
@@ -2807,8 +3177,13 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
               ) : (
                 <div className="grid max-h-[50vh] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
                   {modalSlots.map((slot) => {
+                    const isPassed = isModalSlotPassed(slot);
                     const isBooked = takenForModal.includes(slot.id);
-                    const isSelected = currentSlotIdForDay === slot.id;
+                    const isUnavailable = isPassed || isBooked;
+                    const isSelected =
+                      !isUnavailable && currentSlotIdsForDay.includes(slot.id);
+                    const isBlockedByDailyCap =
+                      !isUnavailable && !isSelected && atDailyLimit;
                     const localSlotStr = getLocalSlotRange(
                       timeModalDateStr,
                       slot,
@@ -2819,31 +3194,51 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                       <button
                         key={slot.id}
                         type="button"
-                        disabled={isBooked}
+                        disabled={isUnavailable || isBlockedByDailyCap}
                         onClick={() => {
-                          if (isSelected) {
-                            // Toggle off
-                            setSelectedSessions((prev) => {
-                              const next = { ...prev };
-                              delete next[timeModalDateStr];
-                              return next;
+                          setSelectedSessions((prev) => {
+                            const existing = (prev[timeModalDateStr] || []).filter(
+                              (id) => {
+                                if (takenForModal.includes(id)) return false;
+                                const sObj = modalSlots.find((s) => s.id === id);
+                                return Boolean(sObj && !isModalSlotPassed(sObj));
+                              }
+                            );
+                            if (existing.includes(slot.id)) {
+                              const remaining = existing.filter((id) => id !== slot.id);
+                              if (remaining.length === 0) {
+                                const next = { ...prev };
+                                delete next[timeModalDateStr];
+                                return next;
+                              }
+                              return {
+                                ...prev,
+                                [timeModalDateStr]: remaining,
+                              };
+                            }
+                            if (existing.length >= 2) {
+                              return prev;
+                            }
+                            const updated = [...existing, slot.id].sort((idA, idB) => {
+                              const sA = modalSlots.find((s) => s.id === idA);
+                              const sB = modalSlots.find((s) => s.id === idB);
+                              const mA = sA ? sA.hour * 60 + sA.min : 9999;
+                              const mB = sB ? sB.hour * 60 + sB.min : 9999;
+                              return mA - mB;
                             });
-                          } else {
-                            // Assign slot (1 hour per day)
-                            setSelectedSessions((prev) => ({
+                            return {
                               ...prev,
-                              [timeModalDateStr]: slot.id,
-                            }));
-                          }
-                          setTimeModalDateStr(null);
+                              [timeModalDateStr]: updated,
+                            };
+                          });
                         }}
                         className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-left transition ${
                           isSelected
                             ? 'border-[var(--gold-light)] bg-[rgba(212,175,55,0.2)] font-bold'
                             : 'border-[var(--border)] bg-[var(--bg-alt)]'
                         } ${
-                          isBooked
-                            ? 'cursor-not-allowed opacity-40'
+                          isUnavailable || isBlockedByDailyCap
+                            ? 'cursor-not-allowed opacity-45'
                             : 'cursor-pointer hover:border-[var(--gold-light)] hover:bg-[var(--surface)]'
                         }`}
                       >
@@ -2859,18 +3254,45 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                           className={`shrink-0 rounded px-1.5 py-0.5 text-[0.66rem] font-bold ${
                             isSelected
                               ? 'bg-[var(--gold-light)] text-[var(--bg)]'
-                              : isBooked
-                                ? 'bg-[rgba(239,68,68,0.15)] text-[var(--red)]'
-                                : 'bg-[rgba(34,197,94,0.15)] text-[var(--green)]'
+                              : isPassed
+                                ? 'bg-[var(--surface)] text-[var(--text-muted)]'
+                                : isBooked
+                                  ? 'bg-[rgba(239,68,68,0.15)] text-[var(--red)]'
+                                  : isBlockedByDailyCap
+                                    ? 'bg-[var(--surface)] text-[var(--text-muted)]'
+                                    : 'bg-[rgba(34,197,94,0.15)] text-[var(--green)]'
                           }`}
                         >
-                          {isSelected ? '✓ Picked' : isBooked ? 'Booked' : 'Select'}
+                          {isSelected
+                            ? '✓ Picked'
+                            : isPassed
+                              ? 'Passed'
+                              : isBooked
+                                ? 'Booked'
+                                : isBlockedByDailyCap
+                                  ? 'Max 2/day'
+                                  : 'Select'}
                         </span>
                       </button>
                     );
                   })}
                 </div>
               )}
+
+              <div className="mt-4 flex items-center justify-between gap-3 border-t border-[var(--border)] pt-3">
+                <span className="text-[0.74rem] text-[var(--text-muted)]">
+                  Pick 1 slot (1 hr) or 2 slots (2 hrs) for this date.
+                </span>
+                <button
+                  type="button"
+                  onClick={closeTimeModal}
+                  className="mca-btn-primary shrink-0 cursor-pointer rounded-lg px-4 py-2 text-[0.82rem] font-bold"
+                >
+                  {currentSlotObjs.length > 0
+                    ? `Done (${currentSlotObjs.length} ${currentSlotObjs.length === 1 ? 'hr' : 'hrs'})`
+                    : 'Close'}
+                </button>
+              </div>
             </div>
           </div>
         );
