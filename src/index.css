@@ -171,7 +171,11 @@ body {
 }
 
 .mca-input {
+  display: block;
+  box-sizing: border-box;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   padding: 0.68rem 0.85rem;
   border-radius: 9px;
   border: 1px solid var(--border);
@@ -179,6 +183,19 @@ body {
   color: var(--text);
   font: inherit;
   font-size: 0.92rem;
+  line-height: 1.35;
+}
+
+input[type="date"].mca-input {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-top: 0.68rem;
+  padding-bottom: 0.68rem;
+}
+
+input[type="date"].mca-input::-webkit-date-and-time-value {
+  text-align: left;
+  min-height: 1.35em;
 }
 
 .mca-input:focus {

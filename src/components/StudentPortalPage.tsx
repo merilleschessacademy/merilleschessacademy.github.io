@@ -686,8 +686,8 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                 </div>
                 {regAccountType === 'student' && (
                   <>
-                    <div className="grid grid-cols-[1.45fr_0.55fr] gap-3 sm:grid-cols-[1.5fr_0.65fr]">
-                      <div className="mb-3.5">
+                    <div className="grid grid-cols-[minmax(0,1fr)_84px] items-end gap-3 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,0.65fr)]">
+                      <div className="mb-3.5 min-w-0">
                         <label
                           htmlFor="studentRegBirthdate"
                           className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
@@ -698,13 +698,13 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                           id="studentRegBirthdate"
                           type="date"
                           max={todayManilaStr}
-                          className="mca-input"
+                          className="mca-input h-[46px]"
                           required
                           value={birthdate}
                           onChange={(e) => setBirthdate(e.target.value)}
                         />
                       </div>
-                      <div className="mb-3.5">
+                      <div className="mb-3.5 min-w-0">
                         <label
                           htmlFor="studentRegAge"
                           className="mb-1.5 block text-[0.84rem] font-semibold text-[var(--text-muted)]"
@@ -715,7 +715,7 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                           id="studentRegAge"
                           type="text"
                           readOnly
-                          className="mca-input cursor-default text-center font-bold opacity-85"
+                          className="mca-input h-[46px] cursor-default text-center font-bold opacity-85"
                           placeholder="Auto"
                           value={computedRegAge}
                         />
@@ -1063,8 +1063,8 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                     </div>
                     {!isParentAccount && (
                       <>
-                        <div className="grid grid-cols-[1.45fr_0.55fr] gap-2.5">
-                          <div className="mb-3">
+                        <div className="grid grid-cols-[minmax(0,1fr)_84px] items-end gap-2.5 sm:grid-cols-[minmax(0,1.5fr)_minmax(0,0.65fr)]">
+                          <div className="mb-3 min-w-0">
                             <label
                               htmlFor="editStuBirthdate"
                               className="mb-1 block text-[0.8rem] font-semibold text-[var(--text-muted)]"
@@ -1075,13 +1075,13 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                               id="editStuBirthdate"
                               type="date"
                               max={todayManilaStr}
-                              className="mca-input"
+                              className="mca-input h-[46px]"
                               required
                               value={editBirthdate}
                               onChange={(e) => setEditBirthdate(e.target.value)}
                             />
                           </div>
-                          <div className="mb-3">
+                          <div className="mb-3 min-w-0">
                             <label
                               htmlFor="editStuAge"
                               className="mb-1 block text-[0.8rem] font-semibold text-[var(--text-muted)]"
@@ -1092,7 +1092,7 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                               id="editStuAge"
                               type="text"
                               readOnly
-                              className="mca-input cursor-default text-center font-bold opacity-85"
+                              className="mca-input h-[46px] cursor-default text-center font-bold opacity-85"
                               placeholder="Auto"
                               value={computedEditAge}
                             />
@@ -1432,8 +1432,8 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                         ? 'Edit Child / Student Profile'
                         : 'Add Another Child / Student'}
                     </h4>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[1.3fr_1.1fr_0.5fr_1fr]">
-                      <div>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(0,0.5fr)_minmax(0,1fr)]">
+                      <div className="min-w-0">
                         <label
                           htmlFor="childFullName"
                           className="mb-1 block text-[0.78rem] font-semibold text-[var(--text-muted)]"
@@ -1443,14 +1443,14 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                         <input
                           id="childFullName"
                           type="text"
-                          className="mca-input"
+                          className="mca-input h-[46px]"
                           required
                           placeholder="Child's full name"
                           value={childName}
                           onChange={(e) => setChildName(e.target.value)}
                         />
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <label
                           htmlFor="childBirthdate"
                           className="mb-1 block text-[0.78rem] font-semibold text-[var(--text-muted)]"
@@ -1461,13 +1461,13 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                           id="childBirthdate"
                           type="date"
                           max={todayManilaStr}
-                          className="mca-input"
+                          className="mca-input h-[46px]"
                           required
                           value={childBirthdate}
                           onChange={(e) => setChildBirthdate(e.target.value)}
                         />
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <label
                           htmlFor="childAge"
                           className="mb-1 block text-[0.78rem] font-semibold text-[var(--text-muted)]"
@@ -1478,12 +1478,12 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                           id="childAge"
                           type="text"
                           readOnly
-                          className="mca-input cursor-default text-center font-bold opacity-85"
+                          className="mca-input h-[46px] cursor-default text-center font-bold opacity-85"
                           placeholder="Auto"
                           value={computedChildAge}
                         />
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <label
                           htmlFor="childLevel"
                           className="mb-1 block text-[0.78rem] font-semibold text-[var(--text-muted)]"
@@ -1492,7 +1492,7 @@ export const StudentPortalPage: React.FC<StudentPortalPageProps> = ({
                         </label>
                         <select
                           id="childLevel"
-                          className="mca-input"
+                          className="mca-input h-[46px]"
                           required
                           value={childLevel}
                           onChange={(e) => setChildLevel(e.target.value)}

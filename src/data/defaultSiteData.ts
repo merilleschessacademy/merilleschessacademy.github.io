@@ -249,7 +249,7 @@ export const DEFAULT_MERCH: MerchItem[] = [
     sizes: 'XS, S, M, L, XL, XXL',
     desc: 'Full-sublimation zippered Merilles Chess Academy shirt featuring the official MCA design. Breathable, vibrant, and ideal for tournaments, training sessions, and everyday wear.',
     status: 'Available',
-    imageDataUrl: './assets/defaults/merch_classic_tee.jpg',
+    imageDataUrl: './assets/defaults/merch_sublimated_shirt.png',
     featured: true,
   },
 ];
@@ -1367,6 +1367,8 @@ export function loadInitialSiteData(): SiteData {
                       (isPlaceholderName || isPlaceholderDesc) &&
                       (!m.category?.trim() || m.category === 'T-Shirt');
                     const primaryDefault = DEFAULT_MERCH[0];
+                    const usesLegacyDefaultTee =
+                      m.imageDataUrl === './assets/defaults/merch_classic_tee.jpg';
                     return {
                       ...m,
                       name: hasLegacyCottonCopy
@@ -1386,7 +1388,10 @@ export function loadInitialSiteData(): SiteData {
                             ? primaryDefault.desc
                             : m.desc,
                       imageDataUrl:
-                        m.imageDataUrl || defaultMatch?.imageDataUrl || '',
+                        !m.imageDataUrl || usesLegacyDefaultTee
+                          ? defaultMatch?.imageDataUrl ||
+                            primaryDefault.imageDataUrl
+                          : m.imageDataUrl,
                     };
                   });
                 })()
