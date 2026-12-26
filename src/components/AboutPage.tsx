@@ -118,6 +118,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({
               fallbackSrc={FALLBACK_COACH_SVG}
               alt="Arena Grandmaster Nezil Arj M. Merilles"
               position={photoPos}
+              priority
               className="rounded-xl border border-[var(--border-gold)] bg-[var(--bg-alt)]"
             />
           </div>

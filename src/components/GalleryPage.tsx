@@ -148,17 +148,41 @@ const SwipeStage: React.FC<SwipeStageProps> = ({
 };
 
 const galleryOrientationCache = new Map<string, 'portrait' | 'landscape'>();
+const preloadedGalleryUrls = new Set<string>();
+
+function preloadGalleryUrl(src?: string): void {
+  if (!src || preloadedGalleryUrls.has(src)) return;
+  preloadedGalleryUrls.add(src);
+  const img = new Image();
+  img.decoding = 'async';
+  img.onload = () => {
+    if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+      galleryOrientationCache.set(
+        src,
+        img.naturalHeight > img.naturalWidth ? 'portrait' : 'landscape'
+      );
+    }
+  };
+  img.onerror = () => {
+    preloadedGalleryUrls.delete(src);
+  };
+  img.src = src;
+}
 
 interface SmartGalleryImageProps {
   src: string;
   alt: string;
   lazy?: boolean;
+  priority?: boolean;
+  onLoaded?: (src: string) => void;
 }
 
 const SmartGalleryImage: React.FC<SmartGalleryImageProps> = ({
   src,
   alt,
   lazy = false,
+  priority = false,
+  onLoaded,
 }) => {
   const imgRef = useRef<HTMLImageElement>(null);
   const cached = galleryOrientationCache.get(src);
@@ -181,7 +205,9 @@ const SmartGalleryImage: React.FC<SmartGalleryImageProps> = ({
     const orientation: 'portrait' | 'landscape' =
       img.naturalHeight > img.naturalWidth ? 'portrait' : 'landscape';
     galleryOrientationCache.set(src, orientation);
+    preloadedGalleryUrls.add(src);
     setState({ src, orientation, loaded: true });
+    onLoaded?.(src);
   };
 
   useEffect(() => {
@@ -190,6 +216,7 @@ const SmartGalleryImage: React.FC<SmartGalleryImageProps> = ({
       handleResolved(img);
     } else if (cached) {
       setState({ src, orientation: cached, loaded: true });
+      onLoaded?.(src);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src]);
@@ -198,16 +225,14 @@ const SmartGalleryImage: React.FC<SmartGalleryImageProps> = ({
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-[var(--bg-alt)]">
-      {isPortrait && (
+      {isPortrait && isLoaded && (
         <img
           src={src}
           alt=""
           aria-hidden="true"
           draggable={false}
           decoding="async"
-          className={`pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover object-center blur-xl brightness-75 transition-opacity duration-200 ${
-            isLoaded ? 'opacity-55' : 'opacity-0'
-          }`}
+          className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover object-center opacity-55 blur-xl brightness-75 transition-opacity duration-200"
         />
       )}
       <img
@@ -216,7 +241,8 @@ const SmartGalleryImage: React.FC<SmartGalleryImageProps> = ({
         src={src}
         alt={alt}
         draggable={false}
-        loading={lazy ? 'lazy' : undefined}
+        loading={priority ? 'eager' : lazy ? 'lazy' : undefined}
+        fetchPriority={priority ? 'high' : undefined}
         decoding="async"
         onLoad={(e) => handleResolved(e.currentTarget)}
         className={`relative z-10 block h-full w-full transition-opacity duration-200 ${
@@ -240,12 +266,30 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
     'highlights'
   );
   const [lightboxItemId, setLightboxItemId] = useState<string>('');
+  const [loadedHighlightSrc, setLoadedHighlightSrc] = useState<string>('');
   const highlightRef = useRef<HTMLDivElement>(null);
 
   const highlightItems = useMemo(
     () => items.filter((i) => Boolean(i.featured)),
     [items]
   );
+
+  const itemsByCat = useMemo(() => {
+    const map: Record<GalleryItem['cat'], GalleryItem[]> = {
+      f2f: [],
+      online: [],
+      achievements: [],
+      tournaments: [],
+      clinic: [],
+      officiating: [],
+    };
+    for (const item of items) {
+      if (map[item.cat]) {
+        map[item.cat].push(item);
+      }
+    }
+    return map;
+  }, [items]);
 
   const defaultHighlightId = useMemo(
     () => highlightItems[0]?.id || '',
@@ -292,51 +336,41 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
     officiating: 0,
   });
 
-  // Preload adjacent highlight and category photos so Next/Prev never flashes or glitches
+  // Preload only adjacent highlight slides AFTER the active highlight has loaded,
+  // so initial paint and LCP are never slowed down by offscreen image downloads.
   useEffect(() => {
-    const preload = (src?: string) => {
-      if (!src || galleryOrientationCache.has(src)) return;
-      const img = new Image();
-      img.onload = () => {
-        if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-          galleryOrientationCache.set(
-            src,
-            img.naturalHeight > img.naturalWidth ? 'portrait' : 'landscape'
-          );
-        }
-      };
-      img.src = src;
-    };
-
-    if (highlightItems.length > 1 && activeHighlightIndex >= 0) {
-      preload(
+    if (highlightItems.length <= 1 || activeHighlightIndex < 0) return;
+    const activeSrc = highlightItems[activeHighlightIndex]?.imageDataUrl || '';
+    if (activeSrc && loadedHighlightSrc !== activeSrc && !galleryOrientationCache.has(activeSrc)) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      preloadGalleryUrl(
         highlightItems[(activeHighlightIndex + 1) % highlightItems.length]
           ?.imageDataUrl
       );
-      preload(
+      preloadGalleryUrl(
         highlightItems[
           (activeHighlightIndex - 1 + highlightItems.length) %
             highlightItems.length
         ]?.imageDataUrl
       );
-    }
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [highlightItems, activeHighlightIndex, loadedHighlightSrc]);
 
-    const cats: GalleryItem['cat'][] = [
-      'f2f',
-      'online',
-      'achievements',
-      'tournaments',
-      'clinic',
-      'officiating',
-    ];
-    for (const cat of cats) {
-      const catList = items.filter((i) => i.cat === cat);
-      if (catList.length <= 1) continue;
-      const cur = (catIndices[cat] || 0) % catList.length;
-      preload(catList[(cur + 1) % catList.length]?.imageDataUrl);
-      preload(catList[(cur - 1 + catList.length) % catList.length]?.imageDataUrl);
-    }
-  }, [highlightItems, activeHighlightIndex, items, catIndices]);
+  // Preload adjacent lightbox slides only while fullscreen lightbox is open
+  useEffect(() => {
+    if (!lightboxOpen || lightboxItems.length <= 1 || activeLightboxIndex < 0) return;
+    preloadGalleryUrl(
+      lightboxItems[(activeLightboxIndex + 1) % lightboxItems.length]?.imageDataUrl
+    );
+    preloadGalleryUrl(
+      lightboxItems[
+        (activeLightboxIndex - 1 + lightboxItems.length) % lightboxItems.length
+      ]?.imageDataUrl
+    );
+  }, [lightboxOpen, lightboxItems, activeLightboxIndex]);
 
   // Auto-advance top highlights when not paused, hovered, dragging, or in lightbox
   useEffect(() => {
@@ -501,6 +535,8 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
                 <SmartGalleryImage
                   src={activeHighlight.imageDataUrl}
                   alt={activeHighlight.title}
+                  priority
+                  onLoaded={setLoadedHighlightSrc}
                 />
               ) : (
                 <div className="mca-gallery-thumb relative z-10 flex h-full w-full flex-col items-center justify-center px-10 text-center text-[var(--gold-light)]">
@@ -620,7 +656,7 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
 
           <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
             {categories.map(({ cat, label }) => {
-              const catItems = items.filter((i) => i.cat === cat);
+              const catItems = itemsByCat[cat] || [];
               const hasItems = catItems.length > 0;
               const currentIndex = hasItems
                 ? (catIndices[cat] || 0) % catItems.length
@@ -631,11 +667,24 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
                   ? ((currentIndex + 1) / catItems.length) * 100
                   : 100;
 
+              const warmCatNeighbors = (indexToWarm = currentIndex) => {
+                if (catItems.length <= 1) return;
+                preloadGalleryUrl(
+                  catItems[(indexToWarm + 1) % catItems.length]?.imageDataUrl
+                );
+                preloadGalleryUrl(
+                  catItems[
+                    (indexToWarm - 1 + catItems.length) % catItems.length
+                  ]?.imageDataUrl
+                );
+              };
+
               const handleCatStep = (dir: -1 | 1) => {
                 if (catItems.length <= 1) return;
                 setCatIndices((prev) => {
                   const cur = prev[cat] || 0;
                   const next = (cur + dir + catItems.length) % catItems.length;
+                  warmCatNeighbors(next);
                   return { ...prev, [cat]: next };
                 });
               };
@@ -643,6 +692,9 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
               return (
                 <div
                   key={cat}
+                  onMouseEnter={() => warmCatNeighbors()}
+                  onFocus={() => warmCatNeighbors()}
+                  onPointerDown={() => warmCatNeighbors()}
                   className="mca-card-shadow flex flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]"
                 >
                   {/* Category Header */}
@@ -811,6 +863,8 @@ export const GalleryPage: React.FC<GalleryPageProps> = ({ items }) => {
                   src={activeLightboxItem.imageDataUrl}
                   alt={activeLightboxItem.title}
                   draggable={false}
+                  decoding="async"
+                  fetchPriority="high"
                   className="max-h-full max-w-full rounded-lg object-contain"
                 />
               ) : (

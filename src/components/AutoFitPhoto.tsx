@@ -9,6 +9,7 @@ interface AutoFitPhotoProps {
   className?: string;
   minRatio?: number;
   maxRatio?: number;
+  priority?: boolean;
   children?: React.ReactNode;
 }
 
@@ -26,6 +27,7 @@ export const AutoFitPhoto: React.FC<AutoFitPhotoProps> = ({
   className = '',
   minRatio = 0.78,
   maxRatio = 1.65,
+  priority = false,
   children,
 }) => {
   const [ratio, setRatio] = useState<number>(() =>
@@ -56,6 +58,9 @@ export const AutoFitPhoto: React.FC<AutoFitPhotoProps> = ({
           }
         }}
         alt={alt}
+        loading={priority ? 'eager' : 'lazy'}
+        fetchPriority={priority ? 'high' : undefined}
+        decoding="async"
         className={`block h-full w-full object-cover ${POS_CLASS[position]}`}
       />
       {children}

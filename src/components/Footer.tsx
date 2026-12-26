@@ -38,6 +38,10 @@ export const Footer: React.FC<FooterProps> = ({
                 <div className="mca-crest grid h-[46px] w-[46px] shrink-0 place-items-center overflow-hidden rounded-full bg-white p-[2px]">
                   <img
                     src={logoSrc}
+                    width={46}
+                    height={46}
+                    loading="lazy"
+                    decoding="async"
                     onError={(e) => {
                       const target = e.currentTarget;
                       if (target.src !== FALLBACK_LOGO_SVG) {

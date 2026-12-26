@@ -3262,6 +3262,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                   <img
                                     src={item.imageDataUrl}
                                     alt={item.name}
+                                    loading="lazy"
+                                    decoding="async"
                                     className="h-full w-full object-cover"
                                   />
                                 ) : (
@@ -3442,6 +3444,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                     <div className="mb-3 flex items-center gap-4 rounded-[10px] border border-[var(--border)] bg-[var(--surface)] p-3.5">
                       <img
                         src={logoSrc}
+                        width={68}
+                        height={68}
+                        loading="lazy"
+                        decoding="async"
                         onError={(e) => {
                           e.currentTarget.src = FALLBACK_LOGO_SVG;
                         }}
@@ -3472,6 +3478,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <div className="h-[84px] w-[112px] shrink-0 overflow-hidden rounded-[10px] border border-[var(--border-gold)] bg-[var(--bg-alt)]">
                         <img
                           src={homePhotoSrc}
+                          loading="lazy"
+                          decoding="async"
                           onError={(e) => {
                             e.currentTarget.src = FALLBACK_COACH_SVG;
                           }}
@@ -3554,6 +3562,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                       <div className="h-[84px] w-[112px] shrink-0 overflow-hidden rounded-[10px] border border-[var(--border-gold)] bg-[var(--bg-alt)]">
                         <img
                           src={aboutCoachPhotoSrc}
+                          loading="lazy"
+                          decoding="async"
                           onError={(e) => {
                             e.currentTarget.src = FALLBACK_COACH_SVG;
                           }}
@@ -4981,6 +4991,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                 DEFAULT_GCASH_QR_PATH
                               }
                               alt="GCash QR Preview"
+                              loading="lazy"
+                              decoding="async"
                               className="h-14 w-14 shrink-0 rounded border border-[#e5e7eb] bg-white object-contain p-0.5"
                             />
                             <div className="flex flex-wrap items-center gap-2">

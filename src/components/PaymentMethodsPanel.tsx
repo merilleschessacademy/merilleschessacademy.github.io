@@ -88,6 +88,8 @@ export const PaymentMethodsPanel: React.FC<PaymentMethodsPanelProps> = ({
                 <img
                   src={qrSrc}
                   alt="GCash QR Ph Code"
+                  loading="lazy"
+                  decoding="async"
                   className="h-24 w-24 object-contain"
                 />
                 <a

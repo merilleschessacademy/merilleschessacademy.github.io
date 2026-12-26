@@ -218,6 +218,8 @@ export const MerchPage: React.FC<MerchPageProps> = ({
                       <img
                         src={item.imageDataUrl}
                         alt={item.name}
+                        loading="lazy"
+                        decoding="async"
                         className="h-full w-full object-cover transition duration-300 hover:scale-[1.03]"
                       />
                     ) : (
@@ -455,6 +457,8 @@ export const MerchPage: React.FC<MerchPageProps> = ({
                     <img
                       src={paymentSettings.gcashQrDataUrl || DEFAULT_GCASH_QR_PATH}
                       alt="GCash QR Ph Code"
+                      loading="lazy"
+                      decoding="async"
                       className="h-24 w-24 object-contain"
                     />
                     <a

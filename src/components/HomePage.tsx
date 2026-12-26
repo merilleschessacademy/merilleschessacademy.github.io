@@ -103,6 +103,7 @@ export const HomePage: React.FC<HomePageProps> = ({
               position={photoPos}
               minRatio={1.5}
               maxRatio={1.6}
+              priority
               className="mca-coach-photo-frame"
             />
 
