@@ -153,55 +153,13 @@ export const TestimonialsCarousel: React.FC<TestimonialsCarouselProps> = ({
 
   return (
     <div className={className}>
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <span className="mb-1.5 inline-block text-[0.76rem] font-bold uppercase tracking-[0.1em] text-[var(--gold-light)]">
-            Student &amp; Parent Stories
-          </span>
-          <h2 className="m-0 text-[1.6rem] font-extrabold tracking-[-0.025em]">
-            What Our Students &amp; Parents Say
-          </h2>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => handleStep(-1)}
-            aria-label="Previous testimonial"
-            className="mca-btn-secondary inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full transition hover:-translate-y-px hover:brightness-110"
-          >
-            <ChevronLeft className="h-5 w-5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setUserPaused((p) => !p)}
-            aria-label={userPaused ? 'Play testimonials' : 'Pause testimonials'}
-            aria-pressed={userPaused}
-            className={`${
-              userPaused ? 'mca-btn-primary' : 'mca-btn-secondary'
-            } inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3.5 text-[0.8rem] font-bold transition hover:-translate-y-px hover:brightness-110`}
-          >
-            {userPaused ? (
-              <>
-                <Play className="h-3.5 w-3.5 fill-current" />
-                Play
-              </>
-            ) : (
-              <>
-                <Pause className="h-3.5 w-3.5" />
-                Pause
-              </>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => handleStep(1)}
-            aria-label="Next testimonial"
-            className="mca-btn-secondary inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full transition hover:-translate-y-px hover:brightness-110"
-          >
-            <ChevronRight className="h-5 w-5" />
-          </button>
-        </div>
+      <div className="mb-4">
+        <span className="mb-1.5 inline-block text-[0.76rem] font-bold uppercase tracking-[0.1em] text-[var(--gold-light)]">
+          Student &amp; Parent Stories
+        </span>
+        <h2 className="m-0 text-[1.6rem] font-extrabold tracking-[-0.025em]">
+          What Our Students &amp; Parents Say
+        </h2>
       </div>
 
       {/* Continuous Spotlight Track — zero unmounting, zero blinking */}
@@ -302,33 +260,78 @@ export const TestimonialsCarousel: React.FC<TestimonialsCarouselProps> = ({
         </div>
       </div>
 
-      {/* Pagination Dots */}
-      {count > 1 && (
-        <div
-          className="mt-3 flex flex-wrap items-center justify-center gap-1.5"
-          role="tablist"
-          aria-label="Testimonials navigation"
-        >
-          {testimonials.map((t, idx) => {
-            const selected = idx === activeRealIdx;
-            return (
-              <button
-                key={`${t.author}-dot-${idx}`}
-                type="button"
-                role="tab"
-                aria-selected={selected}
-                aria-label={`View testimonial ${idx + 1}: ${t.author}`}
-                onClick={() => handleSelectDot(idx)}
-                className={`h-2 cursor-pointer rounded-full transition-all duration-300 ${
-                  selected
-                    ? 'w-7 bg-[var(--gold)]'
-                    : 'w-2 bg-[var(--text-muted)]/35 hover:bg-[var(--gold-light)]/75'
-                }`}
-              />
-            );
-          })}
+      {/* Lower Footer Row: Centered Pagination Dots + Right-Aligned Arrow & Pause Controls */}
+      <div className="mt-3 grid grid-cols-1 items-center gap-3 sm:grid-cols-[1fr_auto_1fr]">
+        <div className="hidden sm:block" aria-hidden="true" />
+        {count > 1 ? (
+          <div
+            className="flex flex-wrap items-center justify-center gap-1.5"
+            role="tablist"
+            aria-label="Testimonials navigation"
+          >
+            {testimonials.map((t, idx) => {
+              const selected = idx === activeRealIdx;
+              return (
+                <button
+                  key={`${t.author}-dot-${idx}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  aria-label={`View testimonial ${idx + 1}: ${t.author}`}
+                  onClick={() => handleSelectDot(idx)}
+                  className={`h-2 cursor-pointer rounded-full transition-all duration-300 ${
+                    selected
+                      ? 'w-7 bg-[var(--gold)]'
+                      : 'w-2 bg-[var(--text-muted)]/35 hover:bg-[var(--gold-light)]/75'
+                  }`}
+                />
+              );
+            })}
+          </div>
+        ) : (
+          <span aria-hidden="true" />
+        )}
+
+        <div className="flex items-center justify-end gap-2 sm:col-start-3">
+          <button
+            type="button"
+            onClick={() => handleStep(-1)}
+            aria-label="Previous testimonial"
+            className="mca-btn-secondary inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full transition hover:-translate-y-px hover:brightness-110"
+          >
+            <ChevronLeft className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setUserPaused((p) => !p)}
+            aria-label={userPaused ? 'Play testimonials' : 'Pause testimonials'}
+            aria-pressed={userPaused}
+            className={`${
+              userPaused ? 'mca-btn-primary' : 'mca-btn-secondary'
+            } inline-flex h-10 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3.5 text-[0.8rem] font-bold transition hover:-translate-y-px hover:brightness-110`}
+          >
+            {userPaused ? (
+              <>
+                <Play className="h-3.5 w-3.5 fill-current" />
+                Play
+              </>
+            ) : (
+              <>
+                <Pause className="h-3.5 w-3.5" />
+                Pause
+              </>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => handleStep(1)}
+            aria-label="Next testimonial"
+            className="mca-btn-secondary inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full transition hover:-translate-y-px hover:brightness-110"
+          >
+            <ChevronRight className="h-5 w-5" />
+          </button>
         </div>
-      )}
+      </div>
     </div>
   );
 };

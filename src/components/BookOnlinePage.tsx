@@ -365,6 +365,8 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
   }, [viewYear, viewMonth, timeModalDateStr, focusedDateStr]);
 
   // Online booking form state
+  const hasEnabledPayment =
+    paymentSettings.gcashEnabled || paymentSettings.wiseEnabled;
   const [paymentMode, setPaymentMode] = useState(
     paymentSettings.gcashEnabled ? 'GCash (Local)' : 'Wise (International)'
   );
@@ -380,6 +382,29 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
   const [f2fNotes, setF2fNotes] = useState('');
   const [f2fActionLinks, setF2fActionLinks] =
     useState<PreparedActionLinks | null>(null);
+
+  useEffect(() => {
+    if (!paymentSettings.gcashEnabled && paymentSettings.wiseEnabled) {
+      if (paymentMode.toLowerCase().includes('gcash')) {
+        setPaymentMode('Wise (International)');
+      }
+      if (f2fPaymentMode.toLowerCase().includes('gcash')) {
+        setF2fPaymentMode('Wise (International)');
+      }
+    } else if (paymentSettings.gcashEnabled && !paymentSettings.wiseEnabled) {
+      if (paymentMode.toLowerCase().includes('wise')) {
+        setPaymentMode('GCash (Local)');
+      }
+      if (f2fPaymentMode.toLowerCase().includes('wise')) {
+        setF2fPaymentMode('GCash (Local)');
+      }
+    }
+  }, [
+    paymentSettings.gcashEnabled,
+    paymentSettings.wiseEnabled,
+    paymentMode,
+    f2fPaymentMode,
+  ]);
 
   // Promo / Voucher code state
   const [onlinePromoInput, setOnlinePromoInput] = useState('');
@@ -526,6 +551,61 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
     () => getF2FTrackSlotInfo(f2fSchedule, f2fTrack),
     [f2fSchedule, f2fTrack]
   );
+
+  const f2fStatusLower = (selectedF2FCls?.status || '').toLowerCase();
+  const isF2FAwaitingOrTba =
+    f2fStatusLower.includes('awaiting') || f2fStatusLower.includes('tba');
+  const isF2FClosedOrPaused =
+    f2fStatusLower.includes('close') || f2fStatusLower.includes('paused');
+  const isF2FTrackFull =
+    f2fStatusLower.includes('full') || activeF2FSlotInfo.remaining <= 0;
+  const isF2FTrackClosedOrUnavailable =
+    !isF2FOpen || isF2FAwaitingOrTba || isF2FClosedOrPaused || isF2FTrackFull;
+  const hideF2FAvailableSlots =
+    !isF2FOpen || isF2FAwaitingOrTba || isF2FClosedOrPaused;
+
+  // Prune any selected online slots that just passed or became booked/closed
+  useEffect(() => {
+    setSelectedSessions((prev) => {
+      const entries = Object.entries(prev);
+      if (entries.length === 0) return prev;
+      let changed = false;
+      const next: Record<string, string[]> = {};
+      for (const [dateStr, slotIds] of entries) {
+        if (!openWeekdaySet.has(dateStr) || !Array.isArray(slotIds) || slotIds.length === 0) {
+          changed = true;
+          continue;
+        }
+        const daySlots = getOnlineSlotsForDate(dateStr, onlineSlots, extraSlotsByDate);
+        const taken = bookedMap[dateStr] || [];
+        const validIds = Array.from(new Set(slotIds)).filter((slotId) => {
+          if (taken.includes(slotId)) return false;
+          const slotObj = daySlots.find((s) => s.id === slotId);
+          if (!slotObj) return false;
+          return !isOnlineSlotPassedForDate(
+            dateStr,
+            slotObj,
+            todayManilaStr,
+            nowManilaMinutes
+          );
+        }).slice(0, 2);
+        if (validIds.length !== slotIds.length) {
+          changed = true;
+        }
+        if (validIds.length > 0) {
+          next[dateStr] = validIds;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [
+    openWeekdaySet,
+    onlineSlots,
+    extraSlotsByDate,
+    bookedMap,
+    todayManilaStr,
+    nowManilaMinutes,
+  ]);
 
   // Sorted list of selected online sessions for display, rate calculation, and submission
   const selectedSessionList = useMemo(() => {
@@ -933,7 +1013,14 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
       setActionLinks(null);
       return;
     }
-    if (!cleanRef) {
+    if (!hasEnabledPayment) {
+      setErrorMsg(
+        'Online payment methods are currently unavailable. Please message us directly to arrange payment.'
+      );
+      setActionLinks(null);
+      return;
+    }
+    if (!cleanRef && onlineFinalPhp > 0) {
       setErrorMsg('Please enter your payment reference number first.');
       setActionLinks(null);
       return;
@@ -961,6 +1048,17 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
       return;
     }
 
+    const hasBookedConflict = selectedSessionList.some((item) =>
+      (bookedMap[item.dateStr] || []).includes(item.slotId)
+    );
+    if (hasBookedConflict) {
+      setErrorMsg(
+        'One or more of your selected time slots was just taken. Please pick another open slot.'
+      );
+      setActionLinks(null);
+      return;
+    }
+
     // Book all selected slots atomically
     const bookings = selectedSessionList.map((item) => ({
       dateStr: item.dateStr,
@@ -980,7 +1078,8 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
     const pkgNote = is10PkgActive
       ? ` · 10-Session Promo (-₱${onlinePackageSavingsPhp.toLocaleString()})`
       : '';
-    const refNote = cleanRef ? ` · Ref: ${cleanRef}` : '';
+    const resolvedRef = cleanRef || (onlineFinalPhp === 0 ? 'VOUCHER-COVERED' : '');
+    const refNote = resolvedRef ? ` · Ref: ${resolvedRef}` : '';
     const finalAmountLabel = `₱${onlineFinalPhp.toLocaleString()}${
       sessionCount === 10
         ? ' (10-Session Package)'
@@ -1027,10 +1126,11 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
         studentName: cleanName,
         contact: cleanContact,
         type: 'online',
+        bookedOnlineSlots: bookings,
         title: onlineCls?.title || 'Online 1-on-1 Coaching',
         details: `${sessionCount} Session${sessionCount > 1 ? 's' : ''}: ${scheduleCompactList} · Birthdate ${cleanBirthdate} (Age ${cleanAge}) · ${cleanLevel}${onlineRatingsSummary ? ` (${onlineRatingsSummary})` : ''}${cleanFb ? ` · FB: ${cleanFb}` : ''}${pkgNote}${voucherNote}${refNote}`,
         amount: finalAmountLabel,
-        paymentMode,
+        paymentMode: onlineFinalPhp === 0 ? 'Voucher Covered' : paymentMode,
       });
     }
 
@@ -1052,8 +1152,8 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
       (is10PkgActive ? `Promo: 10-Session Package (-₱${onlinePackageSavingsPhp.toLocaleString()} automatic discount)\n` : '') +
       (hasVoucher ? `Promo Code: ${appliedOnlineVoucher!.code} (-₱${onlineVoucherDiscountPhp.toLocaleString()})\n` : '') +
       `Rate: ${finalAmountLabel}\n` +
-      `Payment Mode: ${paymentMode}\n` +
-      (cleanRef ? `Payment Ref No.: ${cleanRef}` : '') +
+      `Payment Mode: ${onlineFinalPhp === 0 ? 'Voucher Covered' : paymentMode}\n` +
+      (resolvedRef ? `Payment Ref No.: ${resolvedRef}` : '') +
       `\nContact: ${cleanContact}`;
 
     setActionLinks(
@@ -1091,7 +1191,21 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
       setF2fActionLinks(null);
       return;
     }
-    if (activeF2FSlotInfo.hasSchedule && activeF2FSlotInfo.remaining <= 0) {
+    if (isF2FAwaitingOrTba) {
+      setF2fErrorMsg(
+        `${selectedF2FCls?.title || 'This class'} is currently ${selectedF2FCls?.status || 'Awaiting Schedule'}. Enrollment opens once confirmed batch dates are announced.`
+      );
+      setF2fActionLinks(null);
+      return;
+    }
+    if (isF2FClosedOrPaused) {
+      setF2fErrorMsg(
+        `Enrollment for ${selectedF2FCls?.title || 'this class'} is currently closed.`
+      );
+      setF2fActionLinks(null);
+      return;
+    }
+    if (isF2FTrackFull) {
       setF2fErrorMsg(
         'This class is currently full. Please check back or message us directly.'
       );
@@ -1136,7 +1250,14 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
       setF2fActionLinks(null);
       return;
     }
-    if (!cleanRef) {
+    if (!hasEnabledPayment) {
+      setF2fErrorMsg(
+        'Online payment methods are currently unavailable. Please message us directly to arrange payment.'
+      );
+      setF2fActionLinks(null);
+      return;
+    }
+    if (!cleanRef && (f2fFinalPhp === null || f2fFinalPhp > 0)) {
       setF2fErrorMsg('Please enter your payment reference number first.');
       setF2fActionLinks(null);
       return;
@@ -1148,12 +1269,15 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
       : isF2FReturningAuto
         ? `Verified Returning Tutee (-₱${f2fDiscountPhp.toLocaleString()})`
         : '';
-    const refNote = cleanRef ? ` · Ref: ${cleanRef}` : '';
+    const resolvedF2fRef = cleanRef || (f2fFinalPhp === 0 ? 'VOUCHER-COVERED' : '');
+    const refNote = resolvedF2fRef ? ` · Ref: ${resolvedF2fRef}` : '';
 
     const finalAmountText =
       f2fFinalPhp !== null
         ? `₱${f2fFinalPhp.toLocaleString()}`
         : selectedF2FCls?.rate || 'TBA';
+    const resolvedF2fPaymentMode =
+      f2fFinalPhp === 0 ? 'Voucher Covered' : f2fPaymentMode;
 
     if (hasVoucher && appliedF2FVoucher && onRedeemVoucher) {
       onRedeemVoucher(appliedF2FVoucher.id);
@@ -1184,18 +1308,19 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
         studentName: cleanName,
         contact: cleanContact,
         type: 'f2f',
+        f2fTrack,
         title: trackTitle,
         details: `${f2fSchedule.batchTitle} (${activeF2FTrackMode} Sessions) · Birthdate ${cleanBirthdate} (Age ${cleanAge}) · ${cleanLevel}${f2fRatingsSummary ? ` (${f2fRatingsSummary})` : ''} · FB: ${cleanFb}${discountTag ? ` · ${discountTag}` : ''}${refNote}${cleanNotes ? ` · ${cleanNotes}` : ''}`,
         amount: finalAmountText,
-        paymentMode: f2fPaymentMode,
+        paymentMode: resolvedF2fPaymentMode,
       });
     }
     const msg = `MCA Face-to-Face Enrollment\nProgram: ${trackTitle} ${trackRate}\nBatch: ${f2fSchedule.batchTitle} (${activeF2FTrackMode} Sessions)\nStudent Name: ${cleanName}\nBirthdate: ${cleanBirthdate}\nAge: ${cleanAge}\nChess Level: ${cleanLevel}${
       f2fRatingsSummary ? `\nChess Ratings: ${f2fRatingsSummary}` : ''
     }\nFacebook: ${cleanFb}${
       discountTag ? `\nDiscount Applied: ${discountTag}\nFinal Total: ${finalAmountText}` : ''
-    }\nContact: ${cleanContact}\nPayment Mode: ${f2fPaymentMode}${
-      cleanRef ? `\nPayment Ref No.: ${cleanRef}` : ''
+    }\nContact: ${cleanContact}\nPayment Mode: ${resolvedF2fPaymentMode}${
+      resolvedF2fRef ? `\nPayment Ref No.: ${resolvedF2fRef}` : ''
     }\nNotes: ${cleanNotes || '—'}`;
     setF2fActionLinks(
       buildActionLinks(
@@ -1479,7 +1604,9 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
             htmlFor={refInputId}
             className="mb-1 block text-[0.74rem] font-semibold text-[var(--text-muted)]"
           >
-            {isGcash ? (
+            {totalPhp === 0 ? (
+              <span>Reference No. (Optional — covered by voucher)</span>
+            ) : isGcash ? (
               <>
                 GCash 13-Digit Reference No.{' '}
                 <span className="text-[var(--gold-light)]">*</span>
@@ -1494,12 +1621,14 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
           <input
             id={refInputId}
             type="text"
-            required
+            required={totalPhp === null || totalPhp > 0}
             className="mca-input"
             placeholder={
-              isGcash
-                ? 'Enter 13-digit GCash Ref #'
-                : 'Enter Wise Transfer # / Ref ID'
+              totalPhp === 0
+                ? 'Optional (₱0 total due)'
+                : isGcash
+                  ? 'Enter 13-digit GCash Ref #'
+                  : 'Enter Wise Transfer # / Ref ID'
             }
             value={refValue}
             onChange={(e) => onRefChange(e.target.value)}
@@ -1880,9 +2009,6 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                   <strong className="text-[var(--gold-light)]">Note:</strong>{' '}
                   Schedules open 3 weeks at a time to ensure coach availability
                   and prevent overly early advance bookings.
-                </p>
-                <p className="mb-0 mt-1 hidden text-[0.72rem] leading-relaxed text-[var(--text-muted)] sm:block">
-                  Keyboard: Use arrow keys to move across open dates and press Enter to view time slots.
                 </p>
               </div>
             </div>
@@ -2355,20 +2481,26 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                       type="submit"
                       disabled={
                         !isOnlineOpen ||
+                        !hasEnabledPayment ||
                         sessionCount === 0 ||
                         !activeOnlineLearner
                       }
                       className={`mca-btn-primary w-full rounded-[10px] px-4 py-3 text-[0.9rem] font-bold transition ${
-                        sessionCount === 0 || !activeOnlineLearner
+                        !isOnlineOpen ||
+                        !hasEnabledPayment ||
+                        sessionCount === 0 ||
+                        !activeOnlineLearner
                           ? 'cursor-not-allowed opacity-60'
                           : 'cursor-pointer hover:-translate-y-px hover:brightness-105'
                       }`}
                     >
-                      {!activeOnlineLearner
-                        ? 'Add a Child in My Account First'
-                        : sessionCount === 0
-                          ? 'Select Schedule on Calendar First'
-                          : `Pay & Confirm ${sessionCount} ${sessionCount === 1 ? 'Session' : 'Sessions'}`}
+                      {!hasEnabledPayment
+                        ? 'Payment Methods Temporarily Unavailable'
+                        : !activeOnlineLearner
+                          ? 'Add a Child in My Account First'
+                          : sessionCount === 0
+                            ? 'Select Schedule on Calendar First'
+                            : `Pay & Confirm ${sessionCount} ${sessionCount === 1 ? 'Session' : 'Sessions'}`}
                     </button>
                     <p className="mb-0 mt-2 text-center text-[0.76rem] text-[var(--text-muted)]">
                       Saved automatically to your{' '}
@@ -2497,7 +2629,7 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                           {selectedF2FCls.venue}
                         </strong>
                       </li>
-                      {activeF2FSlotInfo.hasSchedule && (
+                      {activeF2FSlotInfo.hasSchedule && !hideF2FAvailableSlots && (
                         <li className="border-b border-[var(--border)] py-2">
                           <div className="flex items-center justify-between gap-3">
                             <span className="text-[var(--text-muted)]">
@@ -2629,13 +2761,55 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
 
             {/* Right: Face-to-Face Enrollment Form */}
             <div className="mca-card-shadow rounded-2xl border border-[var(--border-gold)] bg-[var(--surface)] p-6">
-              <span className="mb-1 inline-block text-[0.74rem] font-bold uppercase tracking-[0.08em] text-[var(--gold-light)]">
-                Student Registration
-              </span>
-              <h3 className="mb-4 text-[1.2rem] font-extrabold">
-                Reserve Your Seat
-              </h3>
-              <form onSubmit={handleF2FSubmit}>
+              {isF2FTrackClosedOrUnavailable ? (
+                <div className="py-4 text-center">
+                  <span className="mb-2 inline-block rounded-full border border-[var(--border-gold)] bg-[rgba(212,175,55,0.14)] px-3 py-1 text-[0.72rem] font-bold uppercase tracking-[0.08em] text-[var(--gold-light)]">
+                    {isF2FTrackFull
+                      ? 'Batch Full'
+                      : selectedF2FCls?.status || 'Schedule Pending'}
+                  </span>
+                  <h3 className="mb-2 mt-1 text-[1.2rem] font-extrabold">
+                    {isF2FAwaitingOrTba
+                      ? 'Schedule Not Open for Enrollment Yet'
+                      : isF2FClosedOrPaused
+                        ? 'Enrollment Temporarily Closed'
+                        : 'All Slots Taken for This Batch'}
+                  </h3>
+                  <p className="mx-auto mb-5 max-w-[42ch] text-[0.86rem] leading-relaxed text-[var(--text-muted)]">
+                    {isF2FAwaitingOrTba
+                      ? `${selectedF2FCls?.title || 'This Face-to-Face class'} is currently ${selectedF2FCls?.status || 'Awaiting Schedule'}. Online registration will open once confirmed class dates are announced.`
+                      : isF2FClosedOrPaused
+                        ? `Registration for ${selectedF2FCls?.title || 'this Face-to-Face class'} is currently closed. Reach out to us for upcoming batch announcements.`
+                        : `All ${activeF2FSlotInfo.max} slots for ${selectedF2FCls?.title || 'this class'} are currently filled. Message us to join the waitlist or start with 1-on-1 Online Coaching.`}
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => onNavigate?.('contact')}
+                      className="mca-btn-primary cursor-pointer rounded-[10px] px-4 py-2.5 text-[0.84rem] font-bold transition hover:-translate-y-px hover:brightness-105"
+                    >
+                      Inquire / Join Waitlist →
+                    </button>
+                    {isOnlineOpen && (
+                      <button
+                        type="button"
+                        onClick={() => setEnrollTab('online')}
+                        className="mca-btn-secondary cursor-pointer rounded-[10px] px-4 py-2.5 text-[0.84rem] font-bold transition hover:brightness-110"
+                      >
+                        Try Online 1-on-1
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <span className="mb-1 inline-block text-[0.74rem] font-bold uppercase tracking-[0.08em] text-[var(--gold-light)]">
+                    Student Registration
+                  </span>
+                  <h3 className="mb-4 text-[1.2rem] font-extrabold">
+                    Reserve Your Seat
+                  </h3>
+                  <form onSubmit={handleF2FSubmit}>
                 {currentStudent ? (
                   <div className="mb-4 rounded-xl border border-[var(--border-gold)] bg-[var(--bg-alt)] p-3.5">
                     <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -3004,16 +3178,18 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                   <>
                     <button
                       type="submit"
-                      disabled={!activeF2FLearner}
+                      disabled={!activeF2FLearner || !hasEnabledPayment}
                       className={`mca-btn-primary w-full rounded-[10px] px-4 py-3 text-[0.9rem] font-bold transition ${
-                        !activeF2FLearner
+                        !activeF2FLearner || !hasEnabledPayment
                           ? 'cursor-not-allowed opacity-60'
                           : 'cursor-pointer hover:-translate-y-px hover:brightness-105'
                       }`}
                     >
-                      {!activeF2FLearner
-                        ? 'Add a Child in My Account First'
-                        : 'Pay & Submit Enrollment'}
+                      {!hasEnabledPayment
+                        ? 'Payment Methods Temporarily Unavailable'
+                        : !activeF2FLearner
+                          ? 'Add a Child in My Account First'
+                          : 'Pay & Submit Enrollment'}
                     </button>
                     <p className="mb-0 mt-2 text-center text-[0.76rem] text-[var(--text-muted)]">
                       Saved automatically to your{' '}
@@ -3031,6 +3207,8 @@ export const BookOnlinePage: React.FC<BookOnlinePageProps> = ({
                   isError={Boolean(f2fErrorMsg)}
                 />
               </form>
+                </>
+              )}
             </div>
           </div>
         )}

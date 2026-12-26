@@ -154,25 +154,27 @@ export const HomePage: React.FC<HomePageProps> = ({
             </p>
           </div>
 
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3 md:gap-5">
             {WHY_CHOOSE_MCA.map((item) => {
               const Icon = item.icon;
               return (
                 <div
                   key={item.title}
-                  className="mca-card-shadow flex h-full flex-col rounded-2xl border border-[var(--border-gold)] bg-[var(--surface)] p-6 transition hover:-translate-y-0.5"
+                  className="mca-card-shadow flex h-full flex-col rounded-2xl border border-[var(--border-gold)] bg-[var(--surface)] p-4 transition hover:-translate-y-0.5 md:p-6"
                 >
-                  <span className="mb-4 grid h-11 w-11 place-items-center rounded-xl border border-[var(--border-gold)] bg-[rgba(212,175,55,0.14)] text-[var(--gold-light)]">
-                    <Icon
-                      className="h-5.5 w-5.5"
-                      strokeWidth={1.9}
-                      aria-hidden="true"
-                    />
-                  </span>
-                  <h3 className="mb-2 mt-0 text-[1.12rem] font-extrabold tracking-[-0.02em]">
-                    {item.title}
-                  </h3>
-                  <p className="m-0 text-[0.9rem] leading-relaxed text-[var(--text-muted)]">
+                  <div className="mb-2 flex items-center gap-3 md:mb-0 md:block">
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[var(--border-gold)] bg-[rgba(212,175,55,0.14)] text-[var(--gold-light)] md:mb-4 md:h-11 md:w-11">
+                      <Icon
+                        className="h-5 w-5 md:h-5.5 md:w-5.5"
+                        strokeWidth={1.9}
+                        aria-hidden="true"
+                      />
+                    </span>
+                    <h3 className="m-0 text-[1.06rem] font-extrabold leading-snug tracking-[-0.02em] md:mb-2 md:text-[1.12rem]">
+                      {item.title}
+                    </h3>
+                  </div>
+                  <p className="m-0 text-[0.88rem] leading-relaxed text-[var(--text-muted)] md:text-[0.9rem]">
                     {item.desc}
                   </p>
                 </div>

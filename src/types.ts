@@ -348,6 +348,8 @@ export interface StudentTransaction {
   studentName: string;
   contact: string;
   type: TransactionType;
+  f2fTrack?: 'beginner' | 'advanced' | 'elite';
+  bookedOnlineSlots?: Array<{ dateStr: string; slotId: string }>;
   title: string;
   details: string;
   amount: string;

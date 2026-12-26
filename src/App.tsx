@@ -37,6 +37,8 @@ import {
   dehydrateSiteDataForStorage,
   getEmbeddedStateBundle,
   hydrateSiteDataAssets,
+  inferF2FTrackFromTransaction,
+  inferOnlineSlotsFromTransaction,
   loadInitialSiteData,
   normalizeChessLevel,
   resolveEmbeddedAssetUrl,
@@ -305,8 +307,32 @@ export default function App() {
     }
   }, []);
 
-  const handleIncrementF2FSlot = useCallback(
-    (track: 'beginner' | 'advanced' | 'elite') => {
+  const handleRemoveBookedSlot = useCallback(
+    (dateStr: string, slotId: string) => {
+      setBookedMap((prev) => {
+        const current = prev[dateStr] || [];
+        if (!current.includes(slotId)) return prev;
+        const remaining = current.filter((id) => id !== slotId);
+        const next: BookedMap = { ...prev };
+        if (remaining.length === 0) {
+          delete next[dateStr];
+        } else {
+          next[dateStr] = remaining;
+        }
+        try {
+          localStorage.setItem(BOOKINGS_KEY, JSON.stringify(next));
+        } catch {
+          // Ignore storage errors
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const adjustF2FSlotCount = useCallback(
+    (track: 'beginner' | 'advanced' | 'elite', delta: number) => {
+      if (!delta) return;
       setSiteData((prev) => {
         const rawMax = Number(prev.f2fSchedule.maxSlotsPerTrack);
         const max =
@@ -318,14 +344,20 @@ export default function App() {
           advanced: 0,
           elite: 0,
         };
-        const nextCount = Math.min(max, Math.max(0, (currentTaken[track] || 0) + 1));
+        const nextCount = Math.min(
+          max,
+          Math.max(0, (currentTaken[track] || 0) + delta)
+        );
+        if (nextCount === (currentTaken[track] || 0)) return prev;
         const nextData: SiteData = {
           ...prev,
           f2fSchedule: {
             ...prev.f2fSchedule,
             maxSlotsPerTrack: max,
             trackSlotsTaken: {
-              ...currentTaken,
+              beginner: currentTaken.beginner || 0,
+              advanced: currentTaken.advanced || 0,
+              elite: currentTaken.elite || 0,
               [track]: nextCount,
             },
           },
@@ -343,6 +375,116 @@ export default function App() {
     },
     []
   );
+
+  const handleIncrementF2FSlot = useCallback(
+    (track: 'beginner' | 'advanced' | 'elite') => {
+      adjustF2FSlotCount(track, 1);
+    },
+    [adjustF2FSlotCount]
+  );
+
+  // One-time startup reconciliation to clear any historical ghost/orphan slots left behind
+  // when bookings were previously cancelled or deleted before slot-release tracking existed.
+  useEffect(() => {
+    try {
+      const reconciledFlag = localStorage.getItem('mca_slots_reconciled_v1');
+      if (reconciledFlag === 'true') return;
+
+      const activeF2FCounts = { beginner: 0, advanced: 0, elite: 0 };
+      const activeOnlineKeys = new Set<string>();
+
+      for (const tx of transactions) {
+        if (tx.status === 'Cancelled') continue;
+        if (tx.type === 'f2f') {
+          const track = inferF2FTrackFromTransaction(tx);
+          if (track) activeF2FCounts[track] += 1;
+        } else if (tx.type === 'online') {
+          const slots = inferOnlineSlotsFromTransaction(
+            tx,
+            siteData.onlineSlots,
+            siteData.extraSlotsByDate
+          );
+          for (const s of slots) {
+            activeOnlineKeys.add(`${s.dateStr}|${s.slotId}`);
+          }
+        }
+      }
+
+      setSiteData((prev) => {
+        const rawMax = Number(prev.f2fSchedule.maxSlotsPerTrack);
+        const max =
+          Number.isFinite(rawMax) && rawMax >= 1
+            ? Math.floor(rawMax)
+            : DEFAULT_F2F_MAX_SLOTS;
+        const curTaken = prev.f2fSchedule.trackSlotsTaken || {
+          beginner: 0,
+          advanced: 0,
+          elite: 0,
+        };
+        const reconciledTaken = {
+          beginner: Math.min(max, activeF2FCounts.beginner),
+          advanced: Math.min(max, activeF2FCounts.advanced),
+          elite: Math.min(max, activeF2FCounts.elite),
+        };
+        if (
+          curTaken.beginner === reconciledTaken.beginner &&
+          curTaken.advanced === reconciledTaken.advanced &&
+          curTaken.elite === reconciledTaken.elite
+        ) {
+          return prev;
+        }
+        const nextData: SiteData = {
+          ...prev,
+          f2fSchedule: {
+            ...prev.f2fSchedule,
+            maxSlotsPerTrack: max,
+            trackSlotsTaken: reconciledTaken,
+          },
+        };
+        try {
+          localStorage.setItem(
+            DATA_KEY,
+            JSON.stringify(dehydrateSiteDataForStorage(nextData))
+          );
+        } catch {
+          // Ignore storage errors
+        }
+        return nextData;
+      });
+
+      setBookedMap((prev) => {
+        const next: BookedMap = {};
+        let changed = false;
+        for (const [dateStr, slotIds] of Object.entries(prev)) {
+          const kept = (slotIds || []).filter((slotId) =>
+            activeOnlineKeys.has(`${dateStr}|${slotId}`)
+          );
+          if (kept.length !== (slotIds || []).length) changed = true;
+          if (kept.length > 0) next[dateStr] = kept;
+        }
+        for (const key of activeOnlineKeys) {
+          const [d, s] = key.split('|');
+          if (!next[d]) next[d] = [];
+          if (!next[d].includes(s)) {
+            next[d].push(s);
+            changed = true;
+          }
+        }
+        if (!changed) return prev;
+        try {
+          localStorage.setItem(BOOKINGS_KEY, JSON.stringify(next));
+        } catch {
+          // Ignore storage errors
+        }
+        return next;
+      });
+
+      localStorage.setItem('mca_slots_reconciled_v1', 'true');
+    } catch {
+      // Ignore storage errors
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleLogin = useCallback(
     (email: string, pass: string) => {
@@ -752,34 +894,132 @@ export default function App() {
     []
   );
 
-  const handleUpdateTransactionStatus = useCallback(
-    (id: string, status: TransactionStatus) => {
-      setTransactions((prev) => {
-        const nextList = prev.map((tx) =>
-          tx.id === id ? { ...tx, status } : tx
+  const releaseOnlineSlotsIfUnused = useCallback(
+    (
+      slotsToRelease: Array<{ dateStr: string; slotId: string }>,
+      remainingTxs: StudentTransaction[]
+    ) => {
+      if (slotsToRelease.length === 0) return;
+      const stillBookedKeys = new Set<string>();
+      for (const tx of remainingTxs) {
+        if (tx.type !== 'online' || tx.status === 'Cancelled') continue;
+        const txSlots = inferOnlineSlotsFromTransaction(
+          tx,
+          siteData.onlineSlots,
+          siteData.extraSlotsByDate
         );
+        for (const s of txSlots) {
+          stillBookedKeys.add(`${s.dateStr}|${s.slotId}`);
+        }
+      }
+
+      setBookedMap((prev) => {
+        let changed = false;
+        const next: BookedMap = { ...prev };
+        for (const { dateStr, slotId } of slotsToRelease) {
+          if (stillBookedKeys.has(`${dateStr}|${slotId}`)) continue;
+          const current = next[dateStr];
+          if (!current || !current.includes(slotId)) continue;
+          const filtered = current.filter((id) => id !== slotId);
+          if (filtered.length === 0) {
+            delete next[dateStr];
+          } else {
+            next[dateStr] = filtered;
+          }
+          changed = true;
+        }
+        if (!changed) return prev;
         try {
-          localStorage.setItem(TRANSACTIONS_KEY, JSON.stringify(nextList));
+          localStorage.setItem(BOOKINGS_KEY, JSON.stringify(next));
         } catch {
           // Ignore storage errors
         }
-        return nextList;
+        return next;
       });
     },
-    []
+    [siteData.onlineSlots, siteData.extraSlotsByDate]
   );
 
-  const handleDeleteTransaction = useCallback((id: string) => {
-    setTransactions((prev) => {
-      const nextList = prev.filter((tx) => tx.id !== id);
+  const handleUpdateTransactionStatus = useCallback(
+    (id: string, status: TransactionStatus) => {
+      const targetTx = transactions.find((tx) => tx.id === id);
+      const nextList = transactions.map((tx) =>
+        tx.id === id ? { ...tx, status } : tx
+      );
+      setTransactions(nextList);
       try {
         localStorage.setItem(TRANSACTIONS_KEY, JSON.stringify(nextList));
       } catch {
         // Ignore storage errors
       }
-      return nextList;
-    });
-  }, []);
+
+      if (!targetTx) return;
+      const wasCancelled = targetTx.status === 'Cancelled';
+      const willBeCancelled = status === 'Cancelled';
+      if (wasCancelled === willBeCancelled) return;
+
+      if (targetTx.type === 'f2f') {
+        const track = inferF2FTrackFromTransaction(targetTx);
+        if (track) {
+          adjustF2FSlotCount(track, willBeCancelled ? -1 : 1);
+        }
+      } else if (targetTx.type === 'online') {
+        const txSlots = inferOnlineSlotsFromTransaction(
+          targetTx,
+          siteData.onlineSlots,
+          siteData.extraSlotsByDate
+        );
+        if (willBeCancelled) {
+          releaseOnlineSlotsIfUnused(txSlots, nextList);
+        } else if (txSlots.length > 0) {
+          handleBookMultipleSlots(txSlots);
+        }
+      }
+    },
+    [
+      transactions,
+      siteData.onlineSlots,
+      siteData.extraSlotsByDate,
+      adjustF2FSlotCount,
+      releaseOnlineSlotsIfUnused,
+      handleBookMultipleSlots,
+    ]
+  );
+
+  const handleDeleteTransaction = useCallback(
+    (id: string) => {
+      const targetTx = transactions.find((tx) => tx.id === id);
+      const nextList = transactions.filter((tx) => tx.id !== id);
+      setTransactions(nextList);
+      try {
+        localStorage.setItem(TRANSACTIONS_KEY, JSON.stringify(nextList));
+      } catch {
+        // Ignore storage errors
+      }
+
+      if (!targetTx || targetTx.status === 'Cancelled') return;
+      if (targetTx.type === 'f2f') {
+        const track = inferF2FTrackFromTransaction(targetTx);
+        if (track) {
+          adjustF2FSlotCount(track, -1);
+        }
+      } else if (targetTx.type === 'online') {
+        const txSlots = inferOnlineSlotsFromTransaction(
+          targetTx,
+          siteData.onlineSlots,
+          siteData.extraSlotsByDate
+        );
+        releaseOnlineSlotsIfUnused(txSlots, nextList);
+      }
+    },
+    [
+      transactions,
+      siteData.onlineSlots,
+      siteData.extraSlotsByDate,
+      adjustF2FSlotCount,
+      releaseOnlineSlotsIfUnused,
+    ]
+  );
 
   const handleAddInquiry = useCallback(
     (payload: Omit<StudentInquiry, 'id' | 'status' | 'createdAt'>) => {
@@ -892,9 +1132,11 @@ export default function App() {
 
   const handleRedeemVoucher = useCallback((id: string) => {
     setVouchers((prev) => {
-      const nextList = prev.map((v) =>
-        v.id === id ? { ...v, usedCount: v.usedCount + 1 } : v
-      );
+      const nextList = prev.map((v) => {
+        if (v.id !== id || !v.active) return v;
+        if (v.maxUses !== null && v.usedCount >= v.maxUses) return v;
+        return { ...v, usedCount: v.usedCount + 1 };
+      });
       try {
         localStorage.setItem(VOUCHERS_KEY, JSON.stringify(nextList));
       } catch {
@@ -1110,6 +1352,7 @@ export default function App() {
             onUpdateSiteData={handleUpdateSiteData}
             onUpdateAuth={handleUpdateAuth}
             onClearBookings={handleClearBookings}
+            onRemoveBookedSlot={handleRemoveBookedSlot}
             onUpdateTransactionStatus={handleUpdateTransactionStatus}
             onDeleteTransaction={handleDeleteTransaction}
             onReplyInquiry={handleReplyInquiry}

@@ -34,7 +34,7 @@ export const ClassCard: React.FC<ClassCardProps> = ({
   const statusLower = (cls.status || '').toLowerCase();
   const isClosed =
     isEnrollmentPaused ||
-    statusLower.includes('closed') ||
+    statusLower.includes('close') ||
     statusLower.includes('full') ||
     statusLower.includes('paused');
   const isAwaitingOrTba =
@@ -168,7 +168,7 @@ export const ClassCard: React.FC<ClassCardProps> = ({
         {f2fSlotInfo &&
           f2fSlotInfo.hasSchedule &&
           !cls.isOnlineCalendar &&
-          !isEnrollmentPaused && (
+          !isInquiryOnly && (
             <li
               className={`border-b border-[var(--border)] ${
                 compact ? 'py-1.5 text-[0.76rem]' : 'py-2 text-[0.84rem]'

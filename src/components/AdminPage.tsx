@@ -93,6 +93,7 @@ import {
   getTransactionStatusOptions,
   getTransactionTypeLabel,
   getVoucherScopeLabel,
+  inferF2FTrackFromTransaction,
   isTransactionPrevious,
   normalizeAssetKey,
   normalizeChessLevel,
@@ -132,6 +133,7 @@ interface AdminPageProps {
   onUpdateSiteData: (next: SiteData) => void;
   onUpdateAuth: (next: AdminAuth) => void;
   onClearBookings: () => void;
+  onRemoveBookedSlot?: (dateStr: string, slotId: string) => void;
   onUpdateTransactionStatus: (id: string, status: TransactionStatus) => void;
   onDeleteTransaction: (id: string) => void;
   onReplyInquiry?: (id: string, replyText: string) => void;
@@ -210,6 +212,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   onUpdateSiteData,
   onUpdateAuth,
   onClearBookings,
+  onRemoveBookedSlot,
   onUpdateTransactionStatus,
   onDeleteTransaction,
   onReplyInquiry,
@@ -1054,12 +1057,30 @@ export const AdminPage: React.FC<AdminPageProps> = ({
       return cls;
     });
 
+    const rawMaxSlots = Number(f2fDraft.maxSlotsPerTrack);
+    const clampedMaxSlots =
+      Number.isFinite(rawMaxSlots) && rawMaxSlots >= 1
+        ? Math.floor(rawMaxSlots)
+        : DEFAULT_F2F_MAX_SLOTS;
+    const rawTaken = f2fDraft.trackSlotsTaken || {
+      beginner: 0,
+      advanced: 0,
+      elite: 0,
+    };
+    const clampedTaken = {
+      beginner: Math.max(0, Math.min(clampedMaxSlots, Math.floor(Number(rawTaken.beginner || 0)))),
+      advanced: Math.max(0, Math.min(clampedMaxSlots, Math.floor(Number(rawTaken.advanced || 0)))),
+      elite: Math.max(0, Math.min(clampedMaxSlots, Math.floor(Number(rawTaken.elite || 0)))),
+    };
+
     onUpdateSiteData({
       ...siteData,
       classes: updatedClasses,
       f2fSchedule: {
         ...cloneData(f2fDraft),
         mode: maxMode,
+        maxSlotsPerTrack: clampedMaxSlots,
+        trackSlotsTaken: clampedTaken,
         trackModes: {
           beginner: beginnerMode,
           advanced: advancedMode,
@@ -4367,14 +4388,39 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                         Clear All Bookings
                       </button>
                     </div>
-                    <div className="space-y-1 text-[0.86rem] text-[var(--text-muted)]">
+                    <div className="space-y-1.5 text-[0.84rem] text-[var(--text-muted)]">
                       {bookedEntries.length
                         ? bookedEntries.map(([date, arr]) => (
-                            <div key={date}>
+                            <div
+                              key={date}
+                              className="flex flex-wrap items-center gap-2"
+                            >
                               <strong className="text-[var(--text)]">
                                 {date}:
-                              </strong>{' '}
-                              {arr.join(', ')}
+                              </strong>
+                              <div className="flex flex-wrap gap-1.5">
+                                {arr.map((slotId) => (
+                                  <span
+                                    key={`${date}-${slotId}`}
+                                    className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-0.5 text-[0.76rem] font-semibold text-[var(--text)]"
+                                  >
+                                    {slotId}
+                                    {onRemoveBookedSlot && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onRemoveBookedSlot(date, slotId)
+                                        }
+                                        className="ml-0.5 cursor-pointer bg-transparent text-[0.8rem] font-bold text-[var(--red)] hover:brightness-125"
+                                        title={`Unblock ${slotId} on ${date}`}
+                                        aria-label={`Unblock ${slotId} on ${date}`}
+                                      >
+                                        ×
+                                      </button>
+                                    )}
+                                  </span>
+                                ))}
+                              </div>
                             </div>
                           ))
                         : 'No booked slots currently recorded.'}
@@ -4589,6 +4635,11 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                 maxSlotsPerTrack: nextMax,
                               }));
                             };
+                            const activeEnrollmentsForTrack = transactions.filter(
+                              (tx) =>
+                                tx.status !== 'Cancelled' &&
+                                inferF2FTrackFromTransaction(tx) === f2fDateTrackTab
+                            ).length;
                             return (
                               <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
                                 <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -4648,6 +4699,27 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                                       className="mca-input w-14 py-1 text-center text-[0.78rem]"
                                     />
                                   </div>
+                                </div>
+                                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 text-[0.7rem] text-[var(--text-muted)]">
+                                  <span>
+                                    Recorded enrollments:{' '}
+                                    <strong className="text-[var(--text)]">
+                                      {activeEnrollmentsForTrack}
+                                    </strong>
+                                  </span>
+                                  {slotInfo.taken !== activeEnrollmentsForTrack && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        updateSlotsTaken(
+                                          Math.min(slotInfo.max, activeEnrollmentsForTrack)
+                                        )
+                                      }
+                                      className="cursor-pointer bg-transparent p-0 text-[0.7rem] font-bold text-[var(--gold-light)] underline hover:brightness-110"
+                                    >
+                                      Sync to Enrollments
+                                    </button>
+                                  )}
                                 </div>
                               </div>
                             );

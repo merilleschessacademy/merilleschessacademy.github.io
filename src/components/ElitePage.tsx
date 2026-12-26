@@ -120,7 +120,7 @@ export const ElitePage: React.FC<ElitePageProps> = ({
             Let Us Know You&apos;re Interested
           </h2>
           <p className="mb-5 text-[var(--text-muted)]">
-            Once Coach Nezil finalizes the exact schedule and venue/hybrid hours,
+            Once the exact schedule and venue/hybrid hours are finalized,
             waitlisted students are notified first.
           </p>
 

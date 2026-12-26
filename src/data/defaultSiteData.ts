@@ -557,7 +557,7 @@ export const DEFAULT_DATA: SiteData = {
   },
   eliteSectionTitle: 'Elite Class & Specialized Training',
   eliteSectionSubtitle:
-    'Intensive master-level training designed for varsity athletes, regional medalists, and national qualifiers. Schedule is TBA and set directly by Coach Nezil.',
+    'Intensive master-level training designed for varsity athletes, regional medalists, and national qualifiers. Schedule is TBA and will be announced soon.',
   classes: [
     {
       id: 'online-1on1',
@@ -569,7 +569,7 @@ export const DEFAULT_DATA: SiteData = {
       days: 'Monday - Friday',
       time: '5:00 PM – 9:30 PM PHT',
       sessions: 'Flexible 1-on-1',
-      duration: '1–2 Hours per day',
+      duration: '1 Hour per session',
       venue: 'Zoom & Lichess or Chess.com',
       rate: '₱500',
       rateSub: 'Single session',
@@ -1058,9 +1058,17 @@ export function loadInitialSiteData(): SiteData {
             (slot, idx) => slot?.id === legacyDefaultSlotIds[idx]
           );
 
+        const oldEliteSubtitle =
+          'Intensive master-level training designed for varsity athletes, regional medalists, and national qualifiers. Schedule is TBA and set directly by Coach Nezil.';
+        const isOldEliteSubtitle =
+          parsed.eliteSectionSubtitle === oldEliteSubtitle;
+
         return hydrateSiteDataAssets({
           ...cloneData(DEFAULT_DATA),
           ...parsed,
+          ...(isOldEliteSubtitle
+            ? { eliteSectionSubtitle: DEFAULT_DATA.eliteSectionSubtitle }
+            : {}),
           onlineSlots: hasUnmodifiedLegacyOnlineSlots
             ? cloneData(DEFAULT_DATA.onlineSlots)
             : Array.isArray(parsed.onlineSlots) && parsed.onlineSlots.length > 0
@@ -1127,8 +1135,10 @@ export function loadInitialSiteData(): SiteData {
                 : {};
 
             const onlineDurationUpdated =
-              cls.id === 'online-1on1' && cls.duration === '1 Hour per session'
-                ? { duration: '1–2 Hours per day' }
+              cls.id === 'online-1on1' &&
+              (cls.duration === '1–2 Hours per day' ||
+                cls.duration === '1-2 Hours per day')
+                ? { duration: '1 Hour per session' }
                 : {};
 
             if (cls.promoRate !== undefined) {
@@ -1972,3 +1982,86 @@ export function validateVoucherCode(
     finalPhp,
   };
 }
+
+export function inferF2FTrackFromTransaction(
+  tx: Pick<StudentTransaction, 'type' | 'f2fTrack' | 'title'>
+): 'beginner' | 'advanced' | 'elite' | null {
+  if (tx.type !== 'f2f') return null;
+  if (
+    tx.f2fTrack === 'beginner' ||
+    tx.f2fTrack === 'advanced' ||
+    tx.f2fTrack === 'elite'
+  ) {
+    return tx.f2fTrack;
+  }
+  const titleLower = (tx.title || '').toLowerCase();
+  if (titleLower.includes('beginner') || titleLower.includes('zero knowledge')) {
+    return 'beginner';
+  }
+  if (titleLower.includes('elite')) {
+    return 'elite';
+  }
+  if (
+    titleLower.includes('intermediate') ||
+    titleLower.includes('advanced')
+  ) {
+    return 'advanced';
+  }
+  return null;
+}
+
+export function inferOnlineSlotsFromTransaction(
+  tx: Pick<StudentTransaction, 'type' | 'bookedOnlineSlots' | 'details'>,
+  regularSlots: OnlineSlot[],
+  extraSlotsByDate?: Record<string, OnlineSlot[]>
+): Array<{ dateStr: string; slotId: string }> {
+  if (tx.type !== 'online') return [];
+  const dedupe = (items: Array<{ dateStr: string; slotId: string }>) => {
+    const seen = new Set<string>();
+    const out: Array<{ dateStr: string; slotId: string }> = [];
+    for (const item of items) {
+      const d = (item.dateStr || '').trim();
+      const s = (item.slotId || '').trim();
+      if (!d || !s) continue;
+      const key = `${d}|${s}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push({ dateStr: d, slotId: s });
+      }
+    }
+    return out;
+  };
+
+  if (Array.isArray(tx.bookedOnlineSlots) && tx.bookedOnlineSlots.length > 0) {
+    return dedupe(tx.bookedOnlineSlots);
+  }
+
+  const parsed: Array<{ dateStr: string; slotId: string }> = [];
+  const pattern = /(\d{4}-\d{2}-\d{2})\s*\(([^)]+)\)/g;
+  const details = tx.details || '';
+  let m: RegExpExecArray | null;
+  while ((m = pattern.exec(details)) !== null) {
+    const dateStr = m[1];
+    const inside = m[2].trim();
+    const startPart = inside
+      .split(/[–-]/)[0]
+      .replace(/pht/gi, '')
+      .trim()
+      .toLowerCase();
+    const daySlots = getOnlineSlotsForDate(
+      dateStr,
+      regularSlots,
+      extraSlotsByDate
+    );
+    const matched = daySlots.find(
+      (sl) =>
+        sl.startPht.trim().toLowerCase() === startPart ||
+        sl.id.trim().toLowerCase() === startPart
+    );
+    if (matched) {
+      parsed.push({ dateStr, slotId: matched.id });
+    }
+  }
+  return dedupe(parsed);
+}
+
